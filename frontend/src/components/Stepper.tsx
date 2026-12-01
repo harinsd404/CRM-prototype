@@ -1,5 +1,5 @@
 import { STEP_ORDER, isStepComplete, type RunState } from "../types";
-import { CheckIcon } from "./icons";
+import { CheckIcon, Spinner } from "./icons";
 
 const ITEMS = [
   { id: "step-pod", label: "Pod 순서" },
@@ -12,6 +12,7 @@ const ITEMS = [
 export default function Stepper({ run }: { run: RunState }) {
   const done = [...STEP_ORDER.map((step) => isStepComplete(run, step)), run.html !== null];
   const current = done.indexOf(false);
+  const working = run.job && !run.job.error ? STEP_ORDER.indexOf(run.job.step) : -1;
 
   return (
     <nav aria-label="진행 단계" className="flex items-center gap-1 overflow-x-auto">
@@ -36,7 +37,13 @@ export default function Stepper({ run }: { run: RunState }) {
                       : "border border-gray-300"
                 }`}
               >
-                {state === "done" ? <CheckIcon className="h-3 w-3" /> : i + 1}
+                {i === working ? (
+                  <Spinner className="h-3 w-3" />
+                ) : state === "done" ? (
+                  <CheckIcon className="h-3 w-3" />
+                ) : (
+                  i + 1
+                )}
               </span>
               {item.label}
             </a>

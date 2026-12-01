@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, setUnauthorizedHandler } from "./api";
 import ErrorMessage from "./components/ErrorMessage";
 import FeedbackPage from "./components/FeedbackPage";
@@ -41,6 +41,13 @@ export default function App() {
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [autoStartRun, setAutoStartRun] = useState<string | null>(null); // 방금 만든 실행: ① 생성을 바로 시작
+  const [toast, setToast] = useState<{ message: string; href: string } | null>(null);
+  const showToast = useCallback((message: string, href: string) => setToast({ message, href }), []);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => setMe(null));
@@ -202,6 +209,7 @@ export default function App() {
                   onChange={setRun}
                   autoStart={i === 0 && autoStartRun === run.id}
                   onAutoStarted={() => setAutoStartRun(null)}
+                  onNotice={showToast}
                 />
               );
             })}
@@ -251,6 +259,20 @@ export default function App() {
               </div>
             </footer>
 
+            {toast && (
+              <div
+                role="status"
+                className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full bg-gray-900 px-5 py-3 text-sm text-white shadow-lg"
+              >
+                {toast.message}
+                <a href={toast.href} onClick={() => setToast(null)} className="font-semibold text-primary-soft underline">
+                  보기
+                </a>
+                <button onClick={() => setToast(null)} aria-label="알림 닫기" className="text-gray-400 hover:text-white">
+                  ✕
+                </button>
+              </div>
+            )}
             {/* 오른쪽 아래 떠 있는 버튼으로 어디서든 연다 (아래 여백 pb-28은 이 버튼 자리) */}
             <FeedbackPanel key={run.id} run={run} />
             {savingTemplate && (

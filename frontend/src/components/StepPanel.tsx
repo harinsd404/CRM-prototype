@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { useLeaveWarning, useRunPolling } from "../hooks";
+import { useElapsed, useLeaveWarning, useRunPolling } from "../hooks";
 import {
   STEP_LABELS,
   STEP_ORDER,
@@ -27,6 +27,7 @@ interface Props {
   onChange: (run: RunState) => void;
   autoStart?: boolean; // 방금 만든 실행: 열리자마자 이 단계 안 생성을 시작한다 (① Pod)
   onAutoStarted?: () => void;
+  onNotice?: (message: string, href: string) => void;
 }
 
 // 진행 중인 작업 표시용 키: "all" = 단계 전체, 슬롯 이름 = 그 슬롯 생성·선택, `${슬롯}#${안}` = 이미지 한 장 수정
@@ -43,7 +44,7 @@ interface QueuedJob {
 
 /** 모든 단계 공통: 생성/재생성 → 슬롯마다 N개 카드 → 하나 선택 → 직접 수정 또는 AI에게 수정 요청.
  *  POD·카피 단계는 슬롯이 하나, 이미지 단계는 Pod마다 슬롯이 하나씩이다. */
-export default function StepPanel({ step, run, locked, onChange, autoStart, onAutoStarted }: Props) {
+export default function StepPanel({ step, run, locked, onChange, autoStart, onAutoStarted, onNotice }: Props) {
   const state = run.steps[step];
   const [busy, setBusy] = useState<BusyKey>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +61,8 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
     setQueueState(next);
   };
   const activeRef = useRef(false); // 서버에서 생성·수정 요청이 도는 중
+  const stopped = useRef(false);
+  const [stopping, setStopping] = useState(false);
   const jobId = useRef(0);
   useLeaveWarning(busy !== null || queue.length > 0);
   // 화면이 모르는 서버 작업 (새로고침하거나 다른 탭에서 시작한 생성). 끝날 때까지 다시 읽고 버튼을 잠근다
@@ -73,6 +76,32 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
   const apply = (next: RunState) => {
     if (next.updated_at >= latestRun.current.updated_at) onChange(next);
   };
+
+  const activeJob = run.job && !run.job.error && run.job.step === step ? run.job : null;
+  const elapsed = useElapsed(activeJob?.id ?? null);
+  const stop = async () => {
+    stopped.current = true;
+    setQueue([]);
+    setStopping(true);
+    try {
+      apply(await api.cancelJob(run.id));
+    } catch {
+      api.getRun(run.id).then(apply, () => null);
+    } finally {
+      setStopping(false);
+    }
+  };
+
+  const lastJob = useRef(run.job);
+  useEffect(() => {
+    const prev = lastJob.current;
+    lastJob.current = run.job;
+    if (!prev || prev.error || prev.step !== step || run.job?.id === prev.id || stopped.current) return;
+    const rect = document.getElementById(`step-${step}`)?.getBoundingClientRect();
+    if (rect && rect.top < window.innerHeight && rect.bottom > 0) return;
+    const what = `${STEP_LABELS[step]}${prev.slot ? ` · ${prev.slot}` : ""}`;
+    onNotice?.(`${what} ${prev.kind === "revise" ? "수정" : "생성"}이 끝났습니다.`, `#step-${step}`);
+  }, [run.job, step, onNotice]);
 
   const runJob = async (key: BusyKey, action: () => Promise<RunState>, label?: string): Promise<boolean> => {
     setBusy(key);
@@ -88,7 +117,7 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
     }
   };
   const drainQueue = async () => {
-    while (queueRef.current.length > 0) {
+    while (queueRef.current.length > 0 && !stopped.current) {
       const [job, ...rest] = queueRef.current;
       setQueue(rest);
       await runJob(job.key, job.action, job.label);
@@ -97,6 +126,7 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
   // 서버 작업 하나를 돌리고, 끝나면 그동안 쌓인 대기열을 이어서 보낸다
   const exclusive = async (work: () => Promise<boolean>): Promise<boolean> => {
     activeRef.current = true;
+    stopped.current = false;
     try {
       return await work();
     } finally {
@@ -143,8 +173,9 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
         for (const [i, pod] of targets.entries()) {
           setBusy(key);
           setProgress({ pod, done: i, total: targets.length });
-          apply(await api.generate(run.id, step, pod));
+          apply(await api.generate(run.id, step, pod, undefined, apply));
           setProgress(null);
+          if (stopped.current) break;
           await drainQueue();
         }
         return true;
@@ -160,7 +191,7 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
   const generateAll = () => {
     if (!confirmReset()) return;
     if (multiSlot) generateEachPod("all", pods);
-    else call("all", () => api.generate(run.id, step));
+    else call("all", () => api.generate(run.id, step, undefined, undefined, apply));
   };
   const generateMissing = () => generateEachPod("missing", missingPods);
 
@@ -227,12 +258,22 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
       </div>
 
       <StepGuide step={step} run={run} locked={locked} generatedCount={generatedCount} />
-      {serverJob && (
-        <p className="mt-3 flex items-center gap-1.5 rounded-lg bg-primary-soft px-3 py-2 text-sm text-gray-700">
+      {activeJob && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-primary-soft px-3 py-2 text-sm text-gray-700">
           <Spinner className="h-4 w-4" />
-          서버에서 {serverJob.slot ? `'${serverJob.slot}' ` : ""}
-          {serverJob.kind === "revise" ? "수정 요청을 처리" : "생성"}하는 중입니다. 끝나면 자동으로 나타납니다.
-        </p>
+          <p className="flex-1">
+            {activeJob.slot ? `'${activeJob.slot}' ` : ""}
+            {activeJob.kind === "revise" ? "수정 요청을 처리" : "생성"}하는 중 · {formatElapsed(elapsed)} 경과
+            {activeJob.kind === "generate" && <span className="text-gray-500"> (보통 {TYPICAL_TIME[step]})</span>}
+          </p>
+          <button
+            onClick={stop}
+            disabled={stopping}
+            className="rounded-lg border bg-white px-3 py-1 text-xs text-gray-700 hover:bg-gray-100 disabled:opacity-40"
+          >
+            {stopping ? "멈추는 중…" : "생성 중지"}
+          </button>
+        </div>
       )}
       {error && <ErrorMessage message={error} onClose={() => setError(null)} />}
       {/* 카피·Pod는 3안이 한 번에 나와 30~60초 동안 빈 화면이었다: 이미지처럼 만드는 중 카드를 보여 준다 */}
@@ -261,7 +302,7 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
               multiSlot
                 ? (feedback) =>
                     schedule(slotName, feedback ? `요청하며 다시 생성 · ${feedback}` : "다시 생성", slotName, () =>
-                      api.generate(run.id, step, slotName, feedback),
+                      api.generate(run.id, step, slotName, feedback, apply),
                     )
                 : null
             }
@@ -273,15 +314,25 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
             onRevise={(index, request, pods) =>
               multiSlot
                 ? schedule(slotName, `${index + 1}번 이미지 수정 · ${request}`, `${slotName}#${index}`, () =>
-                    api.revise(run.id, step, { slot: slotName, index, request, pods }),
+                    api.revise(run.id, step, { slot: slotName, index, request, pods }, apply),
                   )
-                : call(slotName, () => api.revise(run.id, step, { slot: slotName, index, request, pods }))
+                : call(slotName, () => api.revise(run.id, step, { slot: slotName, index, request, pods }, apply))
             }
             onKeep={() => immediate(() => api.keepImage(run.id, slotName))}
           />
         ))}
     </section>
   );
+}
+
+const TYPICAL_TIME: Record<StepName, string> = {
+  pod: "10~20초",
+  copy: "30~60초",
+  image: "Pod당 1~3분",
+};
+
+function formatElapsed(seconds: number) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 const FIRST_GUIDE: Record<StepName, string> = {

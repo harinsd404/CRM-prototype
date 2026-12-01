@@ -232,6 +232,8 @@ class JobFailed(Exception):
 
 
 _jobs: set[asyncio.Task] = set()  # 돌고 있는 작업 (참조를 들고 있지 않으면 끝나기 전에 사라질 수 있다)
+_running: dict[str, tuple[str, asyncio.Task]] = {}
+_stopped: set[str] = set()
 
 
 def _start_job(
@@ -268,7 +270,10 @@ def _start_job(
             # 서버 종료(systemctl restart, 개발 중 --reload)로 작업이 취소됨. CancelledError는 Exception이 아니라
             # 그냥 두면 오류 없이 끝난 것으로 저장돼 화면이 성공으로 보고, 만드는 중 표시(pending)가 영원히 남았다
             cancelled = True
-            error = store.JOB_INTERRUPTED
+            if job.id in _stopped:
+                _stopped.discard(job.id)
+            else:
+                error = store.JOB_INTERRUPTED
         except JobFailed as e:
             error = str(e)
         except HTTPException as e:
@@ -294,8 +299,29 @@ def _start_job(
 
     task = asyncio.create_task(runner())
     _jobs.add(task)
-    task.add_done_callback(_jobs.discard)
+    _running[run_id] = (job.id, task)
+
+    def done(finished: asyncio.Task) -> None:
+        _jobs.discard(finished)
+        if _running.get(run_id, (None,))[0] == job.id:
+            del _running[run_id]
+
+    task.add_done_callback(done)
     return state
+
+
+@router.post("/{run_id}/job/cancel", response_model=RunState)
+async def cancel_job(run_id: str, user: CurrentUser) -> RunState:
+    """돌고 있는 생성·수정을 멈춘다. 이미지는 생성 전 안으로 되돌린다."""
+    run = _get_run(run_id, user)
+    entry = _running.get(run_id)
+    if run.job is None or run.job.error or entry is None or entry[0] != run.job.id:
+        raise HTTPException(409, "멈출 작업이 없습니다.")
+    job_id, task = entry
+    _stopped.add(job_id)
+    task.cancel()
+    await asyncio.wait({task}, timeout=10)
+    return _get_run(run_id, user)
 
 
 def _start_image_job(step: Step, run: RunState, slots: list[str], feedback: str | None) -> RunState:

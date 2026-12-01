@@ -53,14 +53,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const JOB_POLL_MS = 2000;
 const JOB_POLL_ERRORS = 10; // 이만큼 연달아 읽기에 실패하면(네트워크 끊김 등) 기다리기를 그만둔다
+const JOB_TIMEOUT_MS = 10 * 60 * 1000;
+const JOB_TIMEOUT_MESSAGE = "10분이 지나도 끝나지 않았습니다. '생성 중지'를 누른 뒤 다시 시도해 주세요.";
 
 /** 서버 작업(run.job)이 끝날 때까지 실행을 다시 읽는다. 성공하면 job이 사라진 실행을, 실패하면 job.error로 오류를 던진다.
  * 생성은 서버에서 계속 돌므로 요청이 Cloudflare 100초 제한에 걸리지 않는다. 중간 결과(이미지 한 장씩)는 useRunPolling이 보여 준다. */
-export async function waitForJob(started: RunState): Promise<RunState> {
+export async function waitForJob(started: RunState, onStart?: (run: RunState) => void): Promise<RunState> {
   const job = started.job;
   if (!job || job.error) return started;
+  onStart?.(started);
+  const deadline = Date.now() + JOB_TIMEOUT_MS;
   let failures = 0;
   for (;;) {
+    if (Date.now() > deadline) throw new Error(JOB_TIMEOUT_MESSAGE);
     await new Promise((resolve) => window.setTimeout(resolve, JOB_POLL_MS));
     let run: RunState;
     try {
@@ -171,19 +176,34 @@ export const api = {
 
   // slot을 주면 그 슬롯(이미지 단계의 Pod 하나)만 다시 생성한다. feedback은 모든 안에 반영할 사람의 수정 요청.
   // 서버는 작업만 시작하고 바로 응답하므로, 작업이 끝날 때까지 기다렸다가 끝난 실행을 돌려준다
-  generate: async (runId: string, step: StepName, slot?: string, feedback?: string) =>
+  generate: async (
+    runId: string,
+    step: StepName,
+    slot?: string,
+    feedback?: string,
+    onStart?: (run: RunState) => void,
+  ) =>
     waitForJob(
       await request<RunState>(
         `/runs/${runId}/steps/${step}/generate${slot ? `?slot=${encodeURIComponent(slot)}` : ""}`,
         { method: "POST", body: JSON.stringify({ feedback: feedback ?? null }) },
       ),
+      onStart,
     ),
 
   // 고른 안의 일부를 요청대로 고친다. 이미지: 그 이미지를 고친 새 안 추가 / 카피: pods에 적은 Pod만(전체 가능) 다시 쓰기
-  revise: async (runId: string, step: StepName, body: { slot: string; index: number; request: string; pods?: string[] }) =>
+  revise: async (
+    runId: string,
+    step: StepName,
+    body: { slot: string; index: number; request: string; pods?: string[] },
+    onStart?: (run: RunState) => void,
+  ) =>
     waitForJob(
       await request<RunState>(`/runs/${runId}/steps/${step}/revise`, { method: "POST", body: JSON.stringify(body) }),
+      onStart,
     ),
+
+  cancelJob: (runId: string) => request<RunState>(`/runs/${runId}/job/cancel`, { method: "POST" }),
 
   // edited의 형식은 백엔드가 단계별 스키마로 검증한다 (틀리면 422)
   select: (runId: string, step: StepName, slot: string, index: number, edited?: StepContents[StepName]) =>
