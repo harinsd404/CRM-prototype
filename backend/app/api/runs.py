@@ -407,8 +407,7 @@ def select_option(run_id: str, step_name: str, body: SelectRequest, user: Curren
             except ValueError as e:  # 입력에 없는 Pod 이름 등
                 raise HTTPException(422, str(e)) from e
 
-        slot.selected = body.index
-        slot.edited = edited
+        slot.choose(body.index, edited)
         _apply_change(run, step_name, before)
 
     return store.mutate_run(run_id, apply)
@@ -454,7 +453,7 @@ async def revise_option(run_id: str, step_name: str, body: ReviseRequest, user: 
                     raise JobFailed(f"수정하는 사이 '{body.slot}' 이미지가 다시 생성되었습니다.")
                 before = _snapshot(fresh)
                 target.options.append(option)
-                target.selected, target.edited = len(target.options) - 1, None
+                target.choose(len(target.options) - 1)
                 _apply_change(fresh, step_name, before)
 
             store.mutate_run(run_id, add)
@@ -483,7 +482,7 @@ async def revise_option(run_id: str, step_name: str, body: ReviseRequest, user: 
             if target is None or body.index >= len(target.options):
                 raise JobFailed("수정하는 사이 카피안이 다시 생성되었습니다.")
             before = _snapshot(fresh)
-            target.selected, target.edited = body.index, edited
+            target.choose(body.index, edited)
             _apply_change(fresh, step_name, before)
 
         store.mutate_run(run_id, apply)
@@ -543,7 +542,7 @@ def _follow_pod_order(run: RunState) -> None:
     order = [item["pod"] for item in run.selected("pod")["items"]]
     rank = {pod: i for i, pod in enumerate(order)}
     step = STEPS["copy"]
-    for option in [*slot.options, *([slot.edited] if slot.edited else [])]:
+    for option in [*slot.options, *([slot.edited] if slot.edited else []), *slot.kept_edits.values()]:
         pods = sorted(option.content["pods"], key=lambda p: rank.get(p["pod"], len(order)))
         copy = CopyOption.model_validate({**option.content, "pods": pods})
         option.warnings = step.postprocess(run, MAIN_SLOT, copy)
@@ -656,7 +655,7 @@ def _apply_page_edit(run: RunState, edit: PageEdit) -> None:
         if not 0 <= index < len(slot.options):
             raise HTTPException(400, f"'{pod}' 이미지는 0~{len(slot.options) - 1}번 안 중에서 고를 수 있습니다.")
         before = _snapshot(run)
-        slot.selected, slot.edited = index, None
+        slot.choose(index)
         _apply_change(run, "image", before)
 
     if edit.adjust:

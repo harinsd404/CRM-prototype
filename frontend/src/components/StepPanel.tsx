@@ -539,14 +539,14 @@ function SlotView({
         <div className="mt-4 grid gap-4 md:grid-cols-3">
           {slot.options.map((option, i) => {
             const selected = slot.selected === i;
-            const shown = selected && slot.edited ? slot.edited : option;
+            const edit = selected ? slot.edited : (slot.kept_edits?.[i] ?? null);
             return (
               <div key={i} className="flex flex-col gap-2">
                 <OptionCard
                   index={i}
                   step={step}
-                  option={shown}
-                  original={selected && slot.edited ? option : null}
+                  option={edit ?? option}
+                  original={edit ? option : null}
                   selected={selected}
                   disabled={disabled}
                   onSelect={() => !selected && onSelect(i)}
