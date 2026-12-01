@@ -3,6 +3,7 @@ import { LAYOUTS, LAYOUT_LABELS, LAYOUT_SHORT, type Layout, type PodContent } fr
 import { useEditDraft } from "../hooks";
 import { OutdatedNotice } from "./CopyEditBox";
 import LayoutIcon from "./LayoutIcon";
+import { confirmAction } from "./ConfirmDialog";
 
 interface Props {
   content: PodContent;
@@ -26,8 +27,11 @@ export default function PodEditBox({ content, disabled, onSave }: Props) {
   const draft = useEditDraft(content.items, () => setOpen(false));
   const { value: items, setValue: setItems, changed } = draft;
   const [dragging, setDragging] = useState<number | null>(null);
-  const close = () => {
-    if (changed && !window.confirm("바꾼 순서·레이아웃을 버리고 닫을까요?")) return;
+  const close = async () => {
+    const ok =
+      !changed ||
+      (await confirmAction("바꾼 순서·레이아웃을 버리고 닫을까요?", { confirmLabel: "버리고 닫기", danger: true }));
+    if (!ok) return;
     draft.reload();
     setOpen(false);
   };

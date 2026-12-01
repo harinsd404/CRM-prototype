@@ -4,6 +4,7 @@ import { FEEDBACK_STEP_LABELS, type Feedback, type FeedbackStep, type RunState }
 import FeedbackItem from "./FeedbackItem";
 import { MessageIcon } from "./icons";
 import { ErrorText } from "./ErrorMessage";
+import { confirmAction } from "./ConfirmDialog";
 
 const fieldClass = "mt-1 w-full rounded-lg border bg-white p-2.5 text-sm";
 
@@ -74,7 +75,7 @@ export default function FeedbackPanel({ run }: { run: RunState }) {
   const manualCount = items?.filter((f) => f.source === "manual").length ?? 0;
 
   const remove = async (id: number) => {
-    if (!window.confirm("이 피드백을 지웁니다. 되돌릴 수 없습니다. 계속할까요?")) return;
+    if (!(await confirmAction("이 피드백을 지웁니다. 되돌릴 수 없습니다.", { confirmLabel: "지우기", danger: true }))) return;
     await api.deleteFeedback(id).catch((e: Error) => setError(e.message));
     load();
   };

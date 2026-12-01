@@ -6,6 +6,7 @@ import { Spinner } from "./icons";
 import ProfileDiff from "./ProfileDiff";
 import ProfileEditor from "./ProfileEditor";
 import { ErrorText } from "./ErrorMessage";
+import { confirmAction } from "./ConfirmDialog";
 
 const STATUS_LABELS: Record<ProfileVersion["status"], string> = {
   active: "사용 중",
@@ -94,9 +95,12 @@ export default function TemplatesPage() {
   };
 
   // 확인창은 run 밖에서 묻는다: 취소하면 아무것도 다시 불러오지 않아 고치던 내용이 그대로 남는다
-  const save = () => {
-    if (!window.confirm("이 템플릿의 제품 규칙을 새 버전으로 저장합니다. 모든 사용자의 다음 생성부터 바로 쓰입니다. 계속할까요?"))
-      return;
+  const save = async () => {
+    const ok = await confirmAction(
+      "이 템플릿의 제품 규칙을 새 버전으로 저장합니다. 모든 사용자의 다음 생성부터 바로 쓰입니다.",
+      { confirmLabel: "새 버전 저장" },
+    );
+    if (!ok) return;
     run("save", async () => {
       const saved = await api.saveProfile(templateId!, draft!, note, template?.profile_version ?? null);
       setNote("");
@@ -106,11 +110,13 @@ export default function TemplatesPage() {
     });
   };
 
-  const activate = (version: ProfileVersion) => {
+  const activate = async (version: ProfileVersion) => {
     const verb = version.status === "proposed" ? "승인" : "되돌리기";
     const lose = changed > 0 ? "\n직접 고치던 내용(저장 전)은 사라집니다." : "";
-    if (!window.confirm(`v${version.version}을(를) ${verb}합니다. 모든 사용자의 다음 생성부터 바로 쓰입니다.${lose} 계속할까요?`))
-      return;
+    const ok = await confirmAction(`v${version.version}을(를) ${verb}합니다. 모든 사용자의 다음 생성부터 바로 쓰입니다.${lose}`, {
+      confirmLabel: verb,
+    });
+    if (!ok) return;
     run(`activate-${version.version}`, async () => {
       await api.activateProfile(templateId!, version.version);
       return version.status === "proposed"

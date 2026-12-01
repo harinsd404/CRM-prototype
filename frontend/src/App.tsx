@@ -4,6 +4,7 @@ import ErrorMessage from "./components/ErrorMessage";
 import FeedbackPage from "./components/FeedbackPage";
 import FeedbackPanel from "./components/FeedbackPanel";
 import Glossary from "./components/Glossary";
+import { ConfirmHost } from "./components/ConfirmDialog";
 import HtmlPreview from "./components/HtmlPreview";
 import InputForm from "./components/InputForm";
 import LoginForm from "./components/LoginForm";
@@ -104,8 +105,8 @@ export default function App() {
     requestAnimationFrame(scrollToTop);
   };
 
-  const goHome = (next: Home) => {
-    if (!confirmLeave()) return;
+  const goHome = async (next: Home) => {
+    if (!(await confirmLeave())) return;
     leaveTo(next);
   };
 
@@ -120,13 +121,16 @@ export default function App() {
   };
 
   // 진행 상황은 서버에 남아 있어서 내 작업 목록에서 언제든 이어서 만들 수 있다
-  const reset = () => {
-    if (!confirmLeave(run ? "입력 화면으로 돌아갑니다. 지금 입력값은 그대로 채워 둡니다. 계속할까요?" : undefined)) return;
+  const reset = async () => {
+    const fallback = run
+      ? { message: "입력 화면으로 돌아갑니다. 지금 입력값은 그대로 채워 둡니다.", confirmLabel: "새로 만들기" }
+      : undefined;
+    if (!(await confirmLeave(fallback))) return;
     leaveTo({ view: "new", input: run?.input ?? null });
   };
 
   const logout = async () => {
-    if (!confirmLeave()) return;
+    if (!(await confirmLeave())) return;
     await api.logout().catch(() => null);
     leaveTo({ view: "list" });
     setMe(null);
@@ -143,6 +147,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
+      <ConfirmHost />
       <header className="sticky top-0 z-10 border-b bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-2.5 text-sm">
           <button onClick={() => goHome({ view: "list" })} className="font-semibold text-ink">

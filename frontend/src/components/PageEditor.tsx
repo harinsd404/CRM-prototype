@@ -21,6 +21,7 @@ import { Count } from "./CopyEditBox";
 import ErrorMessage from "./ErrorMessage";
 import FrameCrop from "./FrameCrop";
 import LayoutIcon from "./LayoutIcon";
+import { confirmAction } from "./ConfirmDialog";
 
 interface Props {
   run: RunState;
@@ -33,6 +34,7 @@ interface Props {
   frameVersion: number; // iframe이 새로 열릴 때마다 바뀐다
   toolbarHost: HTMLElement | null; // 편집 화면 맨 위 막대의 사진 조정 툴바 자리
   onReloadFrame: () => void; // 미리보기를 저장된 시안으로 새로 연다 (사진 조정이 iframe에 직접 입힌 스타일을 지운다)
+  applyRef?: { current: (() => Promise<boolean>) | null };
 }
 
 type Text = { headline: string; body: string };
@@ -68,6 +70,7 @@ export default function PageEditor({
   frameVersion,
   toolbarHost,
   onReloadFrame,
+  applyRef,
 }: Props) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [texts, setTexts] = useState<Record<PodName, Text>>({});
@@ -205,18 +208,22 @@ export default function PageEditor({
     setError(null);
   };
 
+  const canApply = dirty && !disabled && !previewing && error == null;
   const confirm = async () => {
     setSaving(true);
     setError(null);
     try {
       onChange(await api.savePage(run.id, edit));
       clearEdits();
+      return true;
     } catch (err) {
       setError((err as Error).message);
+      return false;
     } finally {
       setSaving(false);
     }
   };
+  if (applyRef) applyRef.current = canApply ? confirm : null;
 
   const keepImage = async (pod: PodName) => {
     setSaving(true);
@@ -277,8 +284,12 @@ export default function PageEditor({
     if (items) setItems(items.map((it) => (it.pod === pod ? { ...it, layout: baseLayout(pod) ?? it.layout } : it)));
     if (cropPod === pod) setCropPod(null);
   };
-  const discardAll = () => {
-    if (!window.confirm(`적용하지 않은 수정 ${changeCount}건을 모두 버릴까요?`)) return;
+  const discardAll = async () => {
+    const ok = await confirmAction(`적용하지 않은 수정 ${changeCount}건을 모두 버릴까요?`, {
+      confirmLabel: "모두 버리기",
+      danger: true,
+    });
+    if (!ok) return;
     clearEdits();
     onReloadFrame();
   };
@@ -330,7 +341,7 @@ export default function PageEditor({
           </button>
           <button
             onClick={confirm}
-            disabled={!dirty || disabled || previewing || error != null}
+            disabled={!canApply}
             className="flex-1 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:bg-primary-hover active:bg-primary-pressed disabled:opacity-40"
           >
             {saving ? "적용 중…" : "적용"}

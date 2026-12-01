@@ -12,6 +12,7 @@ import {
 import FeedbackItem from "./FeedbackItem";
 import { Spinner } from "./icons";
 import { ErrorText } from "./ErrorMessage";
+import { confirmAction } from "./ConfirmDialog";
 
 const selectClass = "rounded-lg border bg-white p-2 text-sm";
 
@@ -37,7 +38,7 @@ export default function FeedbackPage({ onOpenRun }: { onOpenRun: (runId: string)
     load();
   };
   const remove = async (id: number) => {
-    if (!window.confirm("이 피드백을 지웁니다. 되돌릴 수 없습니다. 계속할까요?")) return;
+    if (!(await confirmAction("이 피드백을 지웁니다. 되돌릴 수 없습니다.", { confirmLabel: "지우기", danger: true }))) return;
     await api.deleteFeedback(id).catch((e: Error) => setError(e.message));
     load();
   };

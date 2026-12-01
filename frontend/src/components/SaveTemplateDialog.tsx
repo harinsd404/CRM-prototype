@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import type { RunState, TemplateSummary } from "../types";
 import { ErrorText } from "./ErrorMessage";
+import { confirmAction } from "./ConfirmDialog";
 
 interface Props {
   run: RunState;
@@ -40,7 +41,13 @@ export default function SaveTemplateDialog({ run, onClose, onSaved }: Props) {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (mode === "overwrite" && !window.confirm(`'${target?.name}' 템플릿을 이 실행의 내용으로 덮어씁니다. 모든 사용자에게 바뀝니다. 계속할까요?`))
+    if (
+      mode === "overwrite" &&
+      !(await confirmAction(`'${target?.name}' 템플릿을 이 실행의 내용으로 덮어씁니다. 모든 사용자에게 바뀝니다.`, {
+        confirmLabel: "덮어쓰기",
+        danger: true,
+      }))
+    )
       return;
     setBusy(true);
     setError(null);

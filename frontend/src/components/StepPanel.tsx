@@ -20,6 +20,7 @@ import { CheckIcon, PencilIcon, RefreshIcon, SparkleIcon, Spinner } from "./icon
 import OptionCard from "./OptionCard";
 import PodEditBox from "./PodEditBox";
 import RequestBox from "./RequestBox";
+import { confirmAction } from "./ConfirmDialog";
 
 interface Props {
   step: StepName;
@@ -180,8 +181,12 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
   // 단계 전체를 다시 생성할 때만 고를 안이 새로 바뀌므로 뒤 단계가 비워진다.
   const laterSteps = STEP_ORDER.slice(STEP_ORDER.indexOf(step) + 1);
   const hasLaterWork = laterSteps.some((s) => Object.keys(run.steps[s].slots).length > 0) || run.html !== null;
-  const confirmReset = () =>
-    !hasLaterWork || window.confirm("다시 생성하면 뒤 단계 결과가 초기화됩니다. 계속할까요?");
+  const confirmReset = async () =>
+    !hasLaterWork ||
+    confirmAction("다시 생성하면 뒤 단계 결과가 비워집니다. 생성이 끝난 뒤 '되돌리기'로 되살릴 수 있습니다.", {
+      confirmLabel: "다시 생성",
+      danger: true,
+    });
 
   const pods = selectedPodOrder(run);
   const multiSlot = step === "image";
@@ -219,8 +224,8 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
       }
     });
 
-  const generateAll = () => {
-    if (!confirmReset()) return;
+  const generateAll = async () => {
+    if (!(await confirmReset())) return;
     if (multiSlot) generateEachPod("all", pods);
     else call("all", () => api.generate(run.id, step, undefined, undefined, apply));
   };

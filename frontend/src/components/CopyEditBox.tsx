@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useEditDraft } from "../hooks";
 import { BODY_MAX, HEADLINE_MAX, type CopyContent } from "../types";
+import { confirmAction } from "./ConfirmDialog";
 
 interface Props {
   content: CopyContent;
@@ -21,8 +22,8 @@ export default function CopyEditBox({ content, disabled, onSave }: Props) {
   const [open, setOpen] = useState(false);
   const draft = useEditDraft(content.pods, () => setOpen(false));
   const { value: pods, setValue: setPods, changed } = draft;
-  const close = () => {
-    if (changed && !window.confirm("고친 카피를 버리고 닫을까요?")) return;
+  const close = async () => {
+    if (changed && !(await confirmAction("고친 카피를 버리고 닫을까요?", { confirmLabel: "버리고 닫기", danger: true }))) return;
     draft.reload();
     setOpen(false);
   };

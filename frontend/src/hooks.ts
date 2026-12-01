@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { RunState } from "./types";
+import { confirmAction } from "./components/ConfirmDialog";
 
 /** 생성이 도는 동안 실행을 주기적으로 다시 읽는다. 이미지는 한 장씩 끝나는 대로 저장되므로 바로 화면에 나온다.
  *  늦게 도착한 읽기 결과가 더 최신 실행을 덮지 않도록 updated_at이 더 새로울 때만 반영한다. */
@@ -62,9 +63,10 @@ export function useLeaveGuard(message: string | null) {
   useLeaveWarning(message !== null);
 }
 
-export function confirmLeave(fallback?: string) {
-  const message = [...leaveGuards].map((guard) => guard.current).find(Boolean) ?? fallback;
-  return !message || window.confirm(message);
+export async function confirmLeave(fallback?: { message: string; confirmLabel: string }) {
+  const guard = [...leaveGuards].map((g) => g.current).find(Boolean);
+  if (guard) return confirmAction(guard, { confirmLabel: "이동하기", danger: true });
+  return !fallback || confirmAction(fallback.message, { confirmLabel: fallback.confirmLabel });
 }
 
 export function useEditDraft<T>(saved: T, onSaved: () => void) {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { STEP_ORDER, isStepComplete, stageLabel, type PodName, type RunState } from "../types";
 import ErrorMessage from "./ErrorMessage";
+import { ask } from "./ConfirmDialog";
 import PageEditor from "./PageEditor";
 
 const PAGE_WIDTH = 1440; // 시안 템플릿의 고정 폭
@@ -70,8 +71,21 @@ export default function HtmlPreview({ run, onChange }: Props) {
     };
   }, [editorOpen]);
 
-  const toggleEditing = () => {
-    if (editing && draft.dirty && !window.confirm("적용하지 않은 수정을 버리고 닫을까요?")) return;
+  const applyRef = useRef<(() => Promise<boolean>) | null>(null);
+  const toggleEditing = async () => {
+    if (editing && draft.dirty) {
+      const apply = applyRef.current;
+      const choice = await ask(
+        "적용하지 않은 수정이 있습니다.",
+        [
+          { label: "버리고 닫기", value: "discard", tone: "danger" },
+          ...(apply ? [{ label: "적용하고 닫기", value: "apply" }] : []),
+        ],
+        { cancelLabel: "계속 편집" },
+      );
+      if (choice === null) return;
+      if (choice === "apply" && !(await apply?.())) return;
+    }
     setEditing(!editing);
     setDraft({ html: null, dirty: false });
   };
@@ -216,6 +230,7 @@ export default function HtmlPreview({ run, onChange }: Props) {
                   frameVersion={frameVersion}
                   toolbarHost={toolbarHost}
                   onReloadFrame={() => setFrameKey((k) => k + 1)}
+                  applyRef={applyRef}
                 />
               </div>
             </div>

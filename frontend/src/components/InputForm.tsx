@@ -21,6 +21,7 @@ import ProfileField from "./ProfileField";
 import ProductPageImport from "./ProductPageImport";
 import ProfileGenerator, { MAX_PROFILE_IMAGES } from "./ProfileGenerator";
 import { ErrorText } from "./ErrorMessage";
+import { confirmAction } from "./ConfirmDialog";
 
 interface Props {
   initial: RunInput | null; // 다시 시작하기·다른 페르소나로: 그 실행의 입력을 채워 둔다
@@ -148,7 +149,11 @@ export default function InputForm({ initial, onCreated }: Props) {
 
   // 템플릿 적용: 제품명·컬러·Pod를 템플릿 내용으로 채운다 (페르소나 등 타겟 정보는 그대로)
   const applyTemplate = async (id: number | null) => {
-    if (touched && !window.confirm("지금 입력한 제품 정보와 Pod를 템플릿 내용으로 바꿉니다. 계속할까요?")) return;
+    if (
+      touched &&
+      !(await confirmAction("지금 입력한 제품 정보와 Pod를 템플릿 내용으로 바꿉니다.", { confirmLabel: "템플릿으로 바꾸기" }))
+    )
+      return;
     setError(null);
     if (id === null) {
       // 새 제품으로: 템플릿의 규칙·사진도 비운다 (사진을 올리고 AI로 다시 만든다)
@@ -205,8 +210,14 @@ export default function InputForm({ initial, onCreated }: Props) {
   };
 
   // 삼성닷컴 페이지에서 가져온 제품명·컬러·Pod 스펙을 채운다. 같은 이름의 Pod는 스펙만 바꾸고, Pod가 없으면 새로 만든다
-  const applyPage = (result: PageImportResult) => {
-    if (touched && !window.confirm("제품명·컬러와 같은 이름의 Pod 스펙을 페이지 내용으로 바꿉니다. 계속할까요?")) return;
+  const applyPage = async (result: PageImportResult) => {
+    if (
+      touched &&
+      !(await confirmAction("제품명·컬러와 같은 이름의 Pod 스펙을 페이지 내용으로 바꿉니다.", {
+        confirmLabel: "페이지 내용으로 바꾸기",
+      }))
+    )
+      return;
     setFields((prev) => ({
       ...prev,
       product_name: result.product_name || prev.product_name,
