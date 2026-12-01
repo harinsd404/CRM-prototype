@@ -1,5 +1,7 @@
 import { useState, type DragEvent } from "react";
 import { LAYOUTS, LAYOUT_LABELS, type Layout, type PodContent } from "../types";
+import { useEditDraft } from "../hooks";
+import { OutdatedNotice } from "./CopyEditBox";
 import LayoutIcon from "./LayoutIcon";
 
 interface Props {
@@ -21,9 +23,14 @@ function move(items: Item[], from: number, to: number): Item[] {
  *  저장하면 백엔드가 같은 규칙(이동 Pod 수, 레이아웃 연속·종류)으로 다시 검사한다. */
 export default function PodEditBox({ content, disabled, onSave }: Props) {
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState(content.items);
+  const draft = useEditDraft(content.items, () => setOpen(false));
+  const { value: items, setValue: setItems, changed } = draft;
   const [dragging, setDragging] = useState<number | null>(null);
-  const changed = JSON.stringify(items) !== JSON.stringify(content.items);
+  const close = () => {
+    if (changed && !window.confirm("바꾼 순서·레이아웃을 버리고 닫을까요?")) return;
+    draft.reload();
+    setOpen(false);
+  };
 
   const setLayout = (index: number, layout: Layout) =>
     setItems((prev) => prev.map((item, i) => (i === index ? { ...item, layout } : item)));
@@ -45,6 +52,7 @@ export default function PodEditBox({ content, disabled, onSave }: Props) {
 
   return (
     <div className="mt-4 space-y-3 rounded-lg border bg-gray-50 p-4">
+      {draft.outdated && <OutdatedNotice onReload={draft.reload} />}
       <p className="text-xs text-gray-500">블록을 끌어서 순서를 바꾸고, 오른쪽에서 레이아웃을 고르세요. 위에서부터 페이지에 놓이는 순서입니다.</p>
       <ol className="space-y-2">
         {items.map((item, i) => {
@@ -121,13 +129,7 @@ export default function PodEditBox({ content, disabled, onSave }: Props) {
         >
           수정 저장
         </button>
-        <button
-          onClick={() => {
-            setItems(content.items);
-            setOpen(false);
-          }}
-          className="rounded-lg border bg-white px-4 py-2 text-sm hover:bg-gray-100"
-        >
+        <button onClick={close} className="rounded-lg border bg-white px-4 py-2 text-sm hover:bg-gray-100">
           닫기
         </button>
       </div>

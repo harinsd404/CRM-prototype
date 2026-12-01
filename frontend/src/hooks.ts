@@ -66,3 +66,31 @@ export function confirmLeave(fallback?: string) {
   const message = [...leaveGuards].map((guard) => guard.current).find(Boolean) ?? fallback;
   return !message || window.confirm(message);
 }
+
+export function useEditDraft<T>(saved: T, onSaved: () => void) {
+  const [value, setValue] = useState(saved);
+  const [base, setBase] = useState(saved);
+  const savedKey = JSON.stringify(saved);
+  const valueKey = JSON.stringify(value);
+  const baseKey = JSON.stringify(base);
+  const notifySaved = useRef(onSaved);
+  notifySaved.current = onSaved;
+  useEffect(() => {
+    if (savedKey === baseKey) return;
+    if (valueKey === savedKey && valueKey !== baseKey) notifySaved.current();
+    if (valueKey === baseKey || valueKey === savedKey) {
+      setValue(JSON.parse(savedKey) as T);
+      setBase(JSON.parse(savedKey) as T);
+    }
+  }, [savedKey]);
+  return {
+    value,
+    setValue,
+    changed: valueKey !== savedKey,
+    outdated: savedKey !== baseKey && valueKey !== savedKey,
+    reload: () => {
+      setValue(saved);
+      setBase(saved);
+    },
+  };
+}

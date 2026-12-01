@@ -323,7 +323,6 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
           <SlotView
             key={slotName}
             step={step}
-            run={run}
             slotName={slotName}
             title={multiSlot ? `${i + 1}. ${slotName}` : null}
             slot={state.slots[slotName] ?? null}
@@ -420,7 +419,6 @@ function StepGuide({
 
 interface SlotViewProps {
   step: StepName;
-  run: RunState;
   slotName: string;
   title: string | null;
   slot: SlotState<StepName> | null; // 이미지 단계에서 아직 생성하지 않은 Pod는 null
@@ -436,7 +434,6 @@ interface SlotViewProps {
 
 function SlotView({
   step,
-  run,
   slotName,
   title,
   slot,
@@ -623,7 +620,7 @@ function SlotView({
 
       {slot?.selected != null && step === "copy" && (
         <CopyReviseBox
-          key={`revise-${slot.selected}-${run.updated_at}`}
+          key={`revise-${slot.selected}`}
           content={(slot.edited ?? slot.options[slot.selected]).content as CopyContent}
           busy={busy === slotName}
           disabled={disabled}
@@ -632,7 +629,7 @@ function SlotView({
       )}
       {slot?.selected != null && step === "copy" && (
         <CopyEditBox
-          key={`${slot.selected}-${run.updated_at}`}
+          key={slot.selected}
           content={(slot.edited ?? slot.options[slot.selected]).content as CopyContent}
           disabled={disabled}
           onSave={(edited) => onSelect(slot.selected!, edited)}
@@ -640,7 +637,7 @@ function SlotView({
       )}
       {slot?.selected != null && step === "pod" && (
         <PodEditBox
-          key={`${slot.selected}-${run.updated_at}`}
+          key={slot.selected}
           content={(slot.edited ?? slot.options[slot.selected]).content as PodContent}
           disabled={disabled}
           onSave={(edited) => onSelect(slot.selected!, edited)}
