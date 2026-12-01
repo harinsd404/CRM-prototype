@@ -29,6 +29,13 @@ export const LAYOUT_LABELS: Record<Layout, string> = {
   L4: "둥근 이미지 카드",
   L5: "좌 텍스트 · 우 이미지",
 };
+export const LAYOUT_SHORT: Record<Layout, string> = {
+  L1: "텍스트 위",
+  L2: "텍스트 아래",
+  L3: "오버레이",
+  L4: "카드",
+  L5: "좌우",
+};
 // backend/app/core/domain.py LAYOUT_RATIOS: 레이아웃별로 맞는 이미지 화면비
 export const LAYOUT_RATIOS: Record<Layout, ImageBrief["ratio"][]> = {
   L1: ["16:9", "4:3"],
@@ -42,6 +49,11 @@ export const HEADLINE_MAX = 20;
 export const BODY_MAX = 110;
 // 소구 강도. 원본 P1 입력 양식에서는 "무드"로 적혀 있다
 export type Mood = "HOT" | "WARM" | "COLD";
+export const MOOD_LABELS: Record<Mood, { name: string; guide: string }> = {
+  HOT: { name: "몰입·강렬", guide: "저녁·밤 장면, 네온 포인트 조명, 깊은 그림자와 강한 대비" },
+  WARM: { name: "감성·부드러움", guide: "낮의 부드러운 자연광, 크림·파스텔 톤, 은은한 그림자" },
+  COLD: { name: "차분·신뢰", guide: "고르고 밝은 빛, 흰색·회색·차콜의 정돈된 공간" },
+};
 
 export interface PodContent {
   target_summary: string;

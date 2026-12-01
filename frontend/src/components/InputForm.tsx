@@ -3,6 +3,7 @@ import { api } from "../api";
 import { useLeaveGuard } from "../hooks";
 import {
   MAX_EXTRA_PRODUCT_IMAGES,
+  MOOD_LABELS,
   type Mood,
   type PageImportResult,
   type ProductProfile,
@@ -343,14 +344,22 @@ export default function InputForm({ initial, onCreated }: Props) {
         <label className="block">
           <span className="text-sm font-medium">타겟 구분</span>
           <input value={fields.target_id} onChange={(e) => set("target_id", e.target.value)} required className={fieldClass} />
+          <span className="mt-1 block text-xs text-gray-500">타겟 번호(P1, P2…). 저장 파일 이름에 붙습니다.</span>
         </label>
-        <label className="block">
-          <span className="text-sm font-medium">소구 강도</span>
-          <select value={fields.mood} onChange={(e) => set("mood", e.target.value as Mood)} className={fieldClass}>
-            <option>HOT</option>
-            <option>WARM</option>
-            <option>COLD</option>
+        <label className="block md:col-span-3">
+          <span className="text-sm font-medium">소구 강도 (무드)</span>
+          <select
+            value={fields.mood}
+            onChange={(e) => set("mood", e.target.value as Mood)}
+            className={`${fieldClass} md:max-w-xs`}
+          >
+            {(Object.keys(MOOD_LABELS) as Mood[]).map((mood) => (
+              <option key={mood} value={mood}>
+                {mood} · {MOOD_LABELS[mood].name}
+              </option>
+            ))}
           </select>
+          <span className="mt-1 block text-xs text-gray-500">{MOOD_LABELS[fields.mood].guide}. 카피 톤과 이미지 연출에 반영됩니다.</span>
         </label>
       </div>
 

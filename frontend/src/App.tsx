@@ -3,6 +3,7 @@ import { api, onConnectionChange, setUnauthorizedHandler } from "./api";
 import ErrorMessage from "./components/ErrorMessage";
 import FeedbackPage from "./components/FeedbackPage";
 import FeedbackPanel from "./components/FeedbackPanel";
+import Glossary from "./components/Glossary";
 import HtmlPreview from "./components/HtmlPreview";
 import InputForm from "./components/InputForm";
 import LoginForm from "./components/LoginForm";
@@ -172,6 +173,7 @@ export default function App() {
             >
               템플릿
             </button>
+            <Glossary />
             <span className="text-gray-300">|</span>
             <span className="text-gray-500">{me.username}</span>
             <button onClick={logout} className="text-gray-500 hover:text-gray-900">
@@ -215,8 +217,7 @@ export default function App() {
         ) : (
           <>
             <section className="rounded-xl border bg-white p-5 text-sm">
-              <p className="text-xs text-gray-400">실행 {run.id}</p>
-              <p className="mt-2">
+              <p>
                 <span className="font-semibold">{run.input.target_id}</span> {run.input.persona} · 소구 강도 {run.input.mood}
               </p>
               <p className="mt-1 text-gray-600">

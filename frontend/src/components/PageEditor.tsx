@@ -8,6 +8,7 @@ import {
   HEADLINE_MAX,
   LAYOUTS,
   LAYOUT_LABELS,
+  LAYOUT_SHORT,
   LAYOUT_RATIOS,
   selectedOption,
   type Layout,
@@ -421,7 +422,7 @@ export default function PageEditor({
                     }`}
                   >
                     <LayoutIcon layout={layout} />
-                    {layout}
+                    {layout} {LAYOUT_SHORT[layout]}
                   </button>
                 ))}
               </div>

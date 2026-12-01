@@ -1,5 +1,5 @@
 import { useState, type DragEvent } from "react";
-import { LAYOUTS, LAYOUT_LABELS, type Layout, type PodContent } from "../types";
+import { LAYOUTS, LAYOUT_LABELS, LAYOUT_SHORT, type Layout, type PodContent } from "../types";
 import { useEditDraft } from "../hooks";
 import { OutdatedNotice } from "./CopyEditBox";
 import LayoutIcon from "./LayoutIcon";
@@ -110,7 +110,7 @@ export default function PodEditBox({ content, disabled, onSave }: Props) {
                     }`}
                   >
                     <LayoutIcon layout={layout} />
-                    {layout}
+                    {layout} {LAYOUT_SHORT[layout]}
                   </button>
                 ))}
               </span>
