@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { api, withBase } from "../api";
 import type { ProfileResult } from "../types";
 import { SparkleIcon, Spinner } from "./icons";
+import { ErrorText } from "./ErrorMessage";
 
 export const MAX_PROFILE_IMAGES = 10; // backend/app/steps/profile.py MAX_PROFILE_IMAGES
 const ACCEPT = "image/png,image/jpeg,image/webp";
@@ -103,7 +104,7 @@ export default function ProfileGenerator({ product, initialPhotos, onGenerated, 
           <Spinner className="h-4 w-4" /> 사진 {photos.length}장을 보고 제품 규칙을 만드는 중 (10~30초)
         </div>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <div className="text-xs text-danger"><ErrorText message={error} /></div>}
       <div className="flex gap-2">
         <button
           type="button"

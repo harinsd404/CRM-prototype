@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { PageImportResult } from "../types";
 import { CheckIcon, Spinner } from "./icons";
+import { ErrorText } from "./ErrorMessage";
 
 interface Props {
   podNames: string[]; // 지금 체크한 Pod 이름: 스펙을 이 Pod별로 나눠 받는다 (없으면 AI가 Pod를 제안)
@@ -111,7 +112,7 @@ export default function ProductPageImport({ podNames, onApply, onPhotos, maxPhot
             {busy === "page" ? "읽는 중… (20~40초)" : "가져오기"}
           </button>
         </div>
-        {error && <p className="text-xs text-danger">{error}</p>}
+        {error && <div className="text-xs text-danger"><ErrorText message={error} /></div>}
 
         {result && (
           <div className="space-y-3 rounded-lg border bg-white p-3 text-sm">

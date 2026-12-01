@@ -28,4 +28,4 @@ async def generate(body: ProfileRequest, user: CurrentUser) -> ProfileResult:
         raise HTTPException(400, str(e)) from e
     except Exception as e:
         logger.exception("제품 프로필 생성 실패")
-        raise HTTPException(502, str(e)) from e
+        raise HTTPException(502, f"AI가 제품 규칙을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.\n{e}") from e

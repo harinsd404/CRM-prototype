@@ -1,4 +1,5 @@
 import { MAX_PODS, POD_NAME_MAX, type TemplatePod } from "../types";
+import { notifyUndo } from "./UndoToast";
 
 interface Props {
   rows: TemplatePod[]; // enabled = 이번 시안에 쓸지
@@ -95,7 +96,13 @@ export default function PodsField({ rows, onChange, onReset }: Props) {
               </button>
               <button
                 type="button"
-                onClick={() => onChange(rows.filter((_, j) => j !== i))}
+                onClick={() => {
+                  onChange(rows.filter((_, j) => j !== i));
+                  notifyUndo(
+                    `'${row.name.trim() || "이름 없는"}' Pod를 삭제했습니다. 이번에만 빼려면 체크를 끄세요.`,
+                    () => onChange(rows),
+                  );
+                }}
                 className="rounded px-2 py-1 text-gray-500 hover:bg-gray-100 hover:text-danger"
               >
                 삭제

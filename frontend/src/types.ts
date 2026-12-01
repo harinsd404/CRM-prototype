@@ -4,10 +4,15 @@ export type StepName = "pod" | "copy" | "image";
 
 export const STEP_ORDER: StepName[] = ["pod", "copy", "image"];
 
+export const STAGE_NAMES = { pod: "Pod 순서·레이아웃", copy: "카피", image: "이미지", render: "최종 시안" } as const;
+export type Stage = keyof typeof STAGE_NAMES;
+const STAGE_NUMBERS: Record<Stage, string> = { pod: "①", copy: "②", image: "③", render: "④" };
+export const stageLabel = (stage: Stage) => `${STAGE_NUMBERS[stage]} ${STAGE_NAMES[stage]}`;
+
 export const STEP_LABELS: Record<StepName, string> = {
-  pod: "① Pod 순서 · 레이아웃",
-  copy: "② 카피",
-  image: "③ 이미지",
+  pod: stageLabel("pod"),
+  copy: stageLabel("copy"),
+  image: stageLabel("image"),
 };
 
 // POD·카피 단계의 슬롯. 이미지 단계는 Pod 이름이 슬롯이다.
@@ -29,6 +34,13 @@ export const LAYOUT_LABELS: Record<Layout, string> = {
   L4: "둥근 이미지 카드",
   L5: "좌 텍스트 · 우 이미지",
 };
+export const LAYOUT_SHORT: Record<Layout, string> = {
+  L1: "텍스트 위",
+  L2: "텍스트 아래",
+  L3: "오버레이",
+  L4: "카드",
+  L5: "좌우",
+};
 // backend/app/core/domain.py LAYOUT_RATIOS: 레이아웃별로 맞는 이미지 화면비
 export const LAYOUT_RATIOS: Record<Layout, ImageBrief["ratio"][]> = {
   L1: ["16:9", "4:3"],
@@ -42,6 +54,11 @@ export const HEADLINE_MAX = 20;
 export const BODY_MAX = 110;
 // 소구 강도. 원본 P1 입력 양식에서는 "무드"로 적혀 있다
 export type Mood = "HOT" | "WARM" | "COLD";
+export const MOOD_LABELS: Record<Mood, { name: string; guide: string }> = {
+  HOT: { name: "몰입·강렬", guide: "저녁·밤 장면, 네온 포인트 조명, 깊은 그림자와 강한 대비" },
+  WARM: { name: "감성·부드러움", guide: "낮의 부드러운 자연광, 크림·파스텔 톤, 은은한 그림자" },
+  COLD: { name: "차분·신뢰", guide: "고르고 밝은 빛, 흰색·회색·차콜의 정돈된 공간" },
+};
 
 export interface PodContent {
   target_summary: string;
@@ -103,6 +120,7 @@ export interface SlotState<S extends StepName> {
   options: Option<S>[];
   selected: number | null;
   edited: Option<S> | null;
+  kept_edits?: Record<string, Option<S>>;
   pending: number; // 아직 만드는 중인 안의 수 (이미지는 한 장씩 끝나는 대로 options에 붙는다)
   stale: string[]; // 이 안들을 만든 뒤 앞 단계에서 바뀐 점 (이미지 단계). 다시 생성하면 비워진다
   failures?: string[]; // 끝내 실패한 안의 이유 (이번 생성). 다시 생성하면 비워진다
@@ -250,6 +268,8 @@ export interface RunSummary {
   completed_steps: StepName[];
   has_html: boolean;
   input: RunInput;
+  name: string | null;
+  archived: boolean;
 }
 
 /** 템플릿의 Pod. enabled = 새 실행에서 기본으로 켜 둘지 (backend/app/core/templates.py) */
@@ -298,6 +318,9 @@ export interface RunState {
   html: string | null;
   image_adjust?: Record<string, ImageAdjust>; // 이미지 주소 → ④에서 고친 확대·초점
   job?: Job | null; // 서버에서 도는 생성·수정 작업, 또는 마지막 작업이 실패했으면 그 오류
+  undo?: { kind: Job["kind"]; step: StepName; slot: string | null } | null;
+  name?: string | null;
+  archived?: boolean;
 }
 
 /** 서버 백그라운드 작업 (backend/app/core/state.py Job). 요청은 바로 응답하고 화면이 실행을 다시 읽어 끝을 기다린다 */
@@ -362,10 +385,10 @@ export type FeedbackSource = "manual" | "regenerate" | "revise";
 export type FeedbackStatus = "open" | "applied" | "dismissed";
 
 export const FEEDBACK_STEP_LABELS: Record<FeedbackStep, string> = {
-  pod: "① Pod 순서",
-  copy: "② 카피",
-  image: "③ 이미지",
-  result: "④ 최종 시안",
+  pod: stageLabel("pod"),
+  copy: stageLabel("copy"),
+  image: stageLabel("image"),
+  result: stageLabel("render"),
 };
 export const FEEDBACK_SOURCE_LABELS: Record<FeedbackSource, string> = {
   manual: "직접 남김",

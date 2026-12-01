@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { useLeaveWarning, useRunPolling } from "../hooks";
+import { useElapsed, useLeaveGuard, useRunPolling } from "../hooks";
 import {
   STEP_LABELS,
   STEP_ORDER,
+  stageLabel,
   isStepComplete,
   selectedPodOrder,
   type CopyContent,
@@ -14,11 +15,12 @@ import {
   type StepName,
 } from "../types";
 import CopyEditBox from "./CopyEditBox";
-import ErrorMessage from "./ErrorMessage";
+import ErrorMessage, { ErrorText } from "./ErrorMessage";
 import { CheckIcon, PencilIcon, RefreshIcon, SparkleIcon, Spinner } from "./icons";
 import OptionCard from "./OptionCard";
 import PodEditBox from "./PodEditBox";
 import RequestBox from "./RequestBox";
+import { confirmAction } from "./ConfirmDialog";
 
 interface Props {
   step: StepName;
@@ -27,6 +29,7 @@ interface Props {
   onChange: (run: RunState) => void;
   autoStart?: boolean; // 방금 만든 실행: 열리자마자 이 단계 안 생성을 시작한다 (① Pod)
   onAutoStarted?: () => void;
+  onNotice?: (message: string, href: string) => void;
 }
 
 // 진행 중인 작업 표시용 키: "all" = 단계 전체, 슬롯 이름 = 그 슬롯 생성·선택, `${슬롯}#${안}` = 이미지 한 장 수정
@@ -43,10 +46,11 @@ interface QueuedJob {
 
 /** 모든 단계 공통: 생성/재생성 → 슬롯마다 N개 카드 → 하나 선택 → 직접 수정 또는 AI에게 수정 요청.
  *  POD·카피 단계는 슬롯이 하나, 이미지 단계는 Pod마다 슬롯이 하나씩이다. */
-export default function StepPanel({ step, run, locked, onChange, autoStart, onAutoStarted }: Props) {
+export default function StepPanel({ step, run, locked, onChange, autoStart, onAutoStarted, onNotice }: Props) {
   const state = run.steps[step];
   const [busy, setBusy] = useState<BusyKey>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState<(() => void) | null>(null);
   // 이미지 단계는 Pod 하나에 1~3분이 걸려서 Pod별로 차례로 요청한다. 끝난 Pod부터 바로 화면에 나온다.
   const [progress, setProgress] = useState<{
     pod: string;
@@ -60,8 +64,14 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
     setQueueState(next);
   };
   const activeRef = useRef(false); // 서버에서 생성·수정 요청이 도는 중
+  const stopped = useRef(false);
+  const [stopping, setStopping] = useState(false);
   const jobId = useRef(0);
-  useLeaveWarning(busy !== null || queue.length > 0);
+  useLeaveGuard(
+    busy !== null || queue.length > 0
+      ? "생성 중입니다. 다른 화면으로 가면 이 화면이 이어서 보내던 요청(남은 Pod 생성, 대기 중인 요청)이 멈춥니다. 이동할까요?"
+      : null,
+  );
   // 화면이 모르는 서버 작업 (새로고침하거나 다른 탭에서 시작한 생성). 끝날 때까지 다시 읽고 버튼을 잠근다
   const serverJob = run.job && !run.job.error && run.job.step === step && busy === null ? run.job : null;
   // 이미지는 한 장씩 끝나는 대로 서버에 저장되므로, 생성 중에는 실행을 다시 읽어 끝난 이미지부터 보여준다
@@ -74,29 +84,77 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
     if (next.updated_at >= latestRun.current.updated_at) onChange(next);
   };
 
-  const runJob = async (key: BusyKey, action: () => Promise<RunState>, label?: string): Promise<boolean> => {
+  const activeJob = run.job && !run.job.error && run.job.step === step ? run.job : null;
+  const elapsed = useElapsed(activeJob?.id ?? null);
+  const stop = async () => {
+    stopped.current = true;
+    setQueue([]);
+    setStopping(true);
+    try {
+      apply(await api.cancelJob(run.id));
+    } catch {
+      api.getRun(run.id).then(apply, () => null);
+    } finally {
+      setStopping(false);
+    }
+  };
+
+  const undoPoint = !activeJob && run.undo?.step === step ? run.undo : null;
+  const [undoing, setUndoing] = useState(false);
+  const undo = async () => {
+    setUndoing(true);
+    setError(null);
+    try {
+      apply(await api.undo(run.id));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setUndoing(false);
+    }
+  };
+
+  const lastJob = useRef(run.job);
+  useEffect(() => {
+    const prev = lastJob.current;
+    lastJob.current = run.job;
+    if (!prev || prev.error || prev.step !== step || run.job?.id === prev.id || stopped.current) return;
+    const rect = document.getElementById(`step-${step}`)?.getBoundingClientRect();
+    if (rect && rect.top < window.innerHeight && rect.bottom > 0) return;
+    const what = `${STEP_LABELS[step]}${prev.slot ? ` · ${prev.slot}` : ""}`;
+    onNotice?.(`${what} ${prev.kind === "revise" ? "수정" : "생성"}이 끝났습니다.`, `#step-${step}`);
+  }, [run.job, step, onNotice]);
+
+  const runJob = async (
+    key: BusyKey,
+    action: () => Promise<RunState>,
+    label?: string,
+    again?: () => void,
+  ): Promise<boolean> => {
     setBusy(key);
     setError(null);
+    setRetry(null);
     try {
       apply(await action());
       return true;
     } catch (err) {
       setError(label ? `${label}: ${(err as Error).message}` : (err as Error).message);
+      setRetry(() => again ?? null);
       return false;
     } finally {
       setBusy(null);
     }
   };
   const drainQueue = async () => {
-    while (queueRef.current.length > 0) {
+    while (queueRef.current.length > 0 && !stopped.current) {
       const [job, ...rest] = queueRef.current;
       setQueue(rest);
-      await runJob(job.key, job.action, job.label);
+      await runJob(job.key, job.action, job.label, () => schedule(job.slot, job.label, job.key, job.action));
     }
   };
   // 서버 작업 하나를 돌리고, 끝나면 그동안 쌓인 대기열을 이어서 보낸다
   const exclusive = async (work: () => Promise<boolean>): Promise<boolean> => {
     activeRef.current = true;
+    stopped.current = false;
     try {
       return await work();
     } finally {
@@ -111,7 +169,7 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
       setQueue([...queueRef.current, { id: jobId.current, slot, label, key, action }]);
       return Promise.resolve(true);
     }
-    return exclusive(() => runJob(key, action));
+    return exclusive(() => runJob(key, action, undefined, () => schedule(slot, label, key, action)));
   };
   const call = (key: string, action: () => Promise<RunState>) => schedule(key, "", key, action);
   // 선택·'그대로 쓰기'는 서버가 최신 상태에 바로 반영하므로 생성 중에도 기다리지 않는다
@@ -123,8 +181,12 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
   // 단계 전체를 다시 생성할 때만 고를 안이 새로 바뀌므로 뒤 단계가 비워진다.
   const laterSteps = STEP_ORDER.slice(STEP_ORDER.indexOf(step) + 1);
   const hasLaterWork = laterSteps.some((s) => Object.keys(run.steps[s].slots).length > 0) || run.html !== null;
-  const confirmReset = () =>
-    !hasLaterWork || window.confirm("다시 생성하면 뒤 단계 결과가 초기화됩니다. 계속할까요?");
+  const confirmReset = async () =>
+    !hasLaterWork ||
+    confirmAction("다시 생성하면 뒤 단계 결과가 비워집니다. 생성이 끝난 뒤 '되돌리기'로 되살릴 수 있습니다.", {
+      confirmLabel: "다시 생성",
+      danger: true,
+    });
 
   const pods = selectedPodOrder(run);
   const multiSlot = step === "image";
@@ -139,17 +201,22 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
   const generateEachPod = (key: string, targets: string[]) =>
     exclusive(async () => {
       setError(null);
+      setRetry(null);
+      let failedAt = 0;
       try {
         for (const [i, pod] of targets.entries()) {
+          failedAt = i;
           setBusy(key);
           setProgress({ pod, done: i, total: targets.length });
-          apply(await api.generate(run.id, step, pod));
+          apply(await api.generate(run.id, step, pod, undefined, apply));
           setProgress(null);
+          if (stopped.current) break;
           await drainQueue();
         }
         return true;
       } catch (err) {
         setError((err as Error).message);
+        setRetry(() => () => generateEachPod(key, targets.slice(failedAt)));
         return false;
       } finally {
         setProgress(null);
@@ -157,10 +224,10 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
       }
     });
 
-  const generateAll = () => {
-    if (!confirmReset()) return;
+  const generateAll = async () => {
+    if (!(await confirmReset())) return;
     if (multiSlot) generateEachPod("all", pods);
-    else call("all", () => api.generate(run.id, step));
+    else call("all", () => api.generate(run.id, step, undefined, undefined, apply));
   };
   const generateMissing = () => generateEachPod("missing", missingPods);
 
@@ -227,14 +294,48 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
       </div>
 
       <StepGuide step={step} run={run} locked={locked} generatedCount={generatedCount} />
-      {serverJob && (
-        <p className="mt-3 flex items-center gap-1.5 rounded-lg bg-primary-soft px-3 py-2 text-sm text-gray-700">
+      {activeJob && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-primary-soft px-3 py-2 text-sm text-gray-700">
           <Spinner className="h-4 w-4" />
-          서버에서 {serverJob.slot ? `'${serverJob.slot}' ` : ""}
-          {serverJob.kind === "revise" ? "수정 요청을 처리" : "생성"}하는 중입니다. 끝나면 자동으로 나타납니다.
-        </p>
+          <p className="flex-1">
+            {activeJob.slot ? `'${activeJob.slot}' ` : ""}
+            {activeJob.kind === "revise" ? "수정 요청을 처리" : "생성"}하는 중 · {formatElapsed(elapsed)} 경과
+            {activeJob.kind === "generate" && <span className="text-gray-500"> (보통 {TYPICAL_TIME[step]})</span>}
+          </p>
+          <button
+            onClick={stop}
+            disabled={stopping}
+            className="rounded-lg border bg-white px-3 py-1 text-xs text-gray-700 hover:bg-gray-100 disabled:opacity-40"
+          >
+            {stopping ? "멈추는 중…" : "생성 중지"}
+          </button>
+        </div>
       )}
-      {error && <ErrorMessage message={error} onClose={() => setError(null)} />}
+      {undoPoint && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2 text-sm text-gray-600">
+          <p className="flex-1">
+            {undoPoint.slot ? `'${undoPoint.slot}' ` : ""}
+            {undoPoint.kind === "revise" ? "수정 요청" : "다시 생성"} 전 안으로 되돌릴 수 있습니다.
+          </p>
+          <button
+            onClick={undo}
+            disabled={undoing || busy !== null}
+            className="rounded-lg border bg-white px-3 py-1 text-xs text-gray-700 hover:bg-gray-100 disabled:opacity-40"
+          >
+            {undoing ? "되돌리는 중…" : "되돌리기"}
+          </button>
+        </div>
+      )}
+      {error && (
+        <ErrorMessage
+          message={error}
+          onClose={() => {
+            setError(null);
+            setRetry(null);
+          }}
+          onRetry={retry ?? undefined}
+        />
+      )}
       {/* 카피·Pod는 3안이 한 번에 나와 30~60초 동안 빈 화면이었다: 이미지처럼 만드는 중 카드를 보여 준다 */}
       {!multiSlot && busy === "all" && (
         <div className="mt-4 grid gap-4 md:grid-cols-3">
@@ -249,7 +350,6 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
           <SlotView
             key={slotName}
             step={step}
-            run={run}
             slotName={slotName}
             title={multiSlot ? `${i + 1}. ${slotName}` : null}
             slot={state.slots[slotName] ?? null}
@@ -261,7 +361,7 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
               multiSlot
                 ? (feedback) =>
                     schedule(slotName, feedback ? `요청하며 다시 생성 · ${feedback}` : "다시 생성", slotName, () =>
-                      api.generate(run.id, step, slotName, feedback),
+                      api.generate(run.id, step, slotName, feedback, apply),
                     )
                 : null
             }
@@ -273,15 +373,25 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
             onRevise={(index, request, pods) =>
               multiSlot
                 ? schedule(slotName, `${index + 1}번 이미지 수정 · ${request}`, `${slotName}#${index}`, () =>
-                    api.revise(run.id, step, { slot: slotName, index, request, pods }),
+                    api.revise(run.id, step, { slot: slotName, index, request, pods }, apply),
                   )
-                : call(slotName, () => api.revise(run.id, step, { slot: slotName, index, request, pods }))
+                : call(slotName, () => api.revise(run.id, step, { slot: slotName, index, request, pods }, apply))
             }
             onKeep={() => immediate(() => api.keepImage(run.id, slotName))}
           />
         ))}
     </section>
   );
+}
+
+const TYPICAL_TIME: Record<StepName, string> = {
+  pod: "10~20초",
+  copy: "30~60초",
+  image: "Pod당 1~3분",
+};
+
+function formatElapsed(seconds: number) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 const FIRST_GUIDE: Record<StepName, string> = {
@@ -320,7 +430,7 @@ function StepGuide({
         : "선택을 마쳤습니다. 아래에서 직접 고치거나 AI에게 수정을 요청해도 뒤 단계 결과는 그대로 남습니다.";
     next = nextStep
       ? { href: `#step-${nextStep}`, label: `${STEP_LABELS[nextStep]}로 이동` }
-      : { href: "#step-render", label: "④ 시안 조립으로 이동" };
+      : { href: "#step-render", label: `${stageLabel("render")}으로 이동` };
   }
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500">
@@ -336,7 +446,6 @@ function StepGuide({
 
 interface SlotViewProps {
   step: StepName;
-  run: RunState;
   slotName: string;
   title: string | null;
   slot: SlotState<StepName> | null; // 이미지 단계에서 아직 생성하지 않은 Pod는 null
@@ -352,7 +461,6 @@ interface SlotViewProps {
 
 function SlotView({
   step,
-  run,
   slotName,
   title,
   slot,
@@ -488,14 +596,14 @@ function SlotView({
         <div className="mt-4 grid gap-4 md:grid-cols-3">
           {slot.options.map((option, i) => {
             const selected = slot.selected === i;
-            const shown = selected && slot.edited ? slot.edited : option;
+            const edit = selected ? slot.edited : (slot.kept_edits?.[i] ?? null);
             return (
               <div key={i} className="flex flex-col gap-2">
                 <OptionCard
                   index={i}
                   step={step}
-                  option={shown}
-                  original={selected && slot.edited ? option : null}
+                  option={edit ?? option}
+                  original={edit ? option : null}
                   selected={selected}
                   disabled={disabled}
                   onSelect={() => !selected && onSelect(i)}
@@ -531,7 +639,9 @@ function SlotView({
           <p className="font-medium">{slot.failures.length}개 안을 만들지 못했습니다</p>
           <ul className="mt-1 list-disc pl-4">
             {slot.failures.map((failure) => (
-              <li key={failure}>{failure}</li>
+              <li key={failure}>
+                <ErrorText message={failure} />
+              </li>
             ))}
           </ul>
         </div>
@@ -539,7 +649,7 @@ function SlotView({
 
       {slot?.selected != null && step === "copy" && (
         <CopyReviseBox
-          key={`revise-${slot.selected}-${run.updated_at}`}
+          key={`revise-${slot.selected}`}
           content={(slot.edited ?? slot.options[slot.selected]).content as CopyContent}
           busy={busy === slotName}
           disabled={disabled}
@@ -548,7 +658,7 @@ function SlotView({
       )}
       {slot?.selected != null && step === "copy" && (
         <CopyEditBox
-          key={`${slot.selected}-${run.updated_at}`}
+          key={slot.selected}
           content={(slot.edited ?? slot.options[slot.selected]).content as CopyContent}
           disabled={disabled}
           onSave={(edited) => onSelect(slot.selected!, edited)}
@@ -556,7 +666,7 @@ function SlotView({
       )}
       {slot?.selected != null && step === "pod" && (
         <PodEditBox
-          key={`${slot.selected}-${run.updated_at}`}
+          key={slot.selected}
           content={(slot.edited ?? slot.options[slot.selected]).content as PodContent}
           disabled={disabled}
           onSave={(edited) => onSelect(slot.selected!, edited)}

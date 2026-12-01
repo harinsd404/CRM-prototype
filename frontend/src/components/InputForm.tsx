@@ -1,7 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../api";
+import { useLeaveGuard } from "../hooks";
 import {
   MAX_EXTRA_PRODUCT_IMAGES,
+  MOOD_LABELS,
   type Mood,
   type PageImportResult,
   type ProductProfile,
@@ -18,6 +20,8 @@ import ProductImagesField, { type VisiblePhoto } from "./ProductImagesField";
 import ProfileField from "./ProfileField";
 import ProductPageImport from "./ProductPageImport";
 import ProfileGenerator, { MAX_PROFILE_IMAGES } from "./ProfileGenerator";
+import { ErrorText } from "./ErrorMessage";
+import { confirmAction } from "./ConfirmDialog";
 
 interface Props {
   initial: RunInput | null; // 다시 시작하기·다른 페르소나로: 그 실행의 입력을 채워 둔다
@@ -41,6 +45,27 @@ const EMPTY: Fields = {
   profile: null,
   profile_version: null,
 };
+
+const DRAFT_KEY = "crm-input-draft";
+type Draft = { fields: Fields; rows: TemplatePod[]; profileSource: string; savedAt: number };
+
+function readDraft(): Draft | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    return raw ? (JSON.parse(raw) as Draft) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(draft: Draft | null) {
+  try {
+    if (draft) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    else localStorage.removeItem(DRAFT_KEY);
+  } catch {
+    return;
+  }
+}
 
 const toRows = (template: Template): TemplatePod[] => template.pods.map((pod) => ({ ...pod }));
 
@@ -67,6 +92,34 @@ export default function InputForm({ initial, onCreated }: Props) {
   const [profileWarnings, setProfileWarnings] = useState<string[]>([]); // AI가 사진을 보고 남긴 경고
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState(() => (initial ? null : readDraft()));
+  const startValue = useRef(JSON.stringify({ fields, rows }));
+  const dirty = JSON.stringify({ fields, rows }) !== startValue.current;
+
+  useEffect(() => {
+    if (dirty && !draft) writeDraft({ fields, rows, profileSource, savedAt: Date.now() });
+  }, [dirty, draft, fields, rows, profileSource]);
+  useLeaveGuard(dirty && draft ? "입력한 내용이 저장되지 않았습니다. 이동할까요?" : null);
+
+  const restoreDraft = async () => {
+    if (!draft) return;
+    setFields({ ...EMPTY, ...draft.fields });
+    setRows(draft.rows);
+    setProfileSource(draft.profileSource);
+    setDraft(null);
+    if (draft.fields.template_id == null) return;
+    try {
+      const loaded = await api.getTemplate(draft.fields.template_id);
+      setTemplate(loaded);
+      setBaseline(templateBaseline(loaded, defaultProfile ?? (await api.defaultProfile())));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+  const discardDraft = () => {
+    writeDraft(null);
+    setDraft(null);
+  };
 
   useEffect(() => {
     api.listTemplates().then(setTemplates, (e: Error) => setError(e.message));
@@ -96,7 +149,11 @@ export default function InputForm({ initial, onCreated }: Props) {
 
   // 템플릿 적용: 제품명·컬러·Pod를 템플릿 내용으로 채운다 (페르소나 등 타겟 정보는 그대로)
   const applyTemplate = async (id: number | null) => {
-    if (touched && !window.confirm("지금 입력한 제품 정보와 Pod를 템플릿 내용으로 바꿉니다. 계속할까요?")) return;
+    if (
+      touched &&
+      !(await confirmAction("지금 입력한 제품 정보와 Pod를 템플릿 내용으로 바꿉니다.", { confirmLabel: "템플릿으로 바꾸기" }))
+    )
+      return;
     setError(null);
     if (id === null) {
       // 새 제품으로: 템플릿의 규칙·사진도 비운다 (사진을 올리고 AI로 다시 만든다)
@@ -153,8 +210,14 @@ export default function InputForm({ initial, onCreated }: Props) {
   };
 
   // 삼성닷컴 페이지에서 가져온 제품명·컬러·Pod 스펙을 채운다. 같은 이름의 Pod는 스펙만 바꾸고, Pod가 없으면 새로 만든다
-  const applyPage = (result: PageImportResult) => {
-    if (touched && !window.confirm("제품명·컬러와 같은 이름의 Pod 스펙을 페이지 내용으로 바꿉니다. 계속할까요?")) return;
+  const applyPage = async (result: PageImportResult) => {
+    if (
+      touched &&
+      !(await confirmAction("제품명·컬러와 같은 이름의 Pod 스펙을 페이지 내용으로 바꿉니다.", {
+        confirmLabel: "페이지 내용으로 바꾸기",
+      }))
+    )
+      return;
     setFields((prev) => ({
       ...prev,
       product_name: result.product_name || prev.product_name,
@@ -215,7 +278,10 @@ export default function InputForm({ initial, onCreated }: Props) {
     setError(null);
     try {
       const pods = usedPods.map(({ name, key, spec, visual }) => ({ name: name.trim(), key: key.trim(), spec, visual }));
-      onCreated(await api.createRun({ ...fields, pods }));
+      const created = await api.createRun({ ...fields, pods });
+      writeDraft(null);
+      startValue.current = JSON.stringify({ fields, rows });
+      onCreated(created);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -243,6 +309,28 @@ export default function InputForm({ initial, onCreated }: Props) {
           </select>
         </label>
       </div>
+      {draft && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p className="flex-1">
+            {new Date(draft.savedAt).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" })}에 임시 저장된 입력
+            {draft.fields.product_name ? ` (${draft.fields.product_name})` : ""}이 있습니다.
+          </p>
+          <button
+            type="button"
+            onClick={restoreDraft}
+            className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover"
+          >
+            불러오기
+          </button>
+          <button
+            type="button"
+            onClick={discardDraft}
+            className="rounded-lg border bg-white px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-100"
+          >
+            버리기
+          </button>
+        </div>
+      )}
       {!touched && (
         <p className="rounded-lg bg-primary-soft px-4 py-3 text-sm text-gray-700">
           새 제품은 아래 <b>삼성닷컴 제품 페이지로 시작하기</b>에 주소를 넣으면 제품명·컬러·Pod 스펙과 사진 후보가 채워집니다.
@@ -267,14 +355,22 @@ export default function InputForm({ initial, onCreated }: Props) {
         <label className="block">
           <span className="text-sm font-medium">타겟 구분</span>
           <input value={fields.target_id} onChange={(e) => set("target_id", e.target.value)} required className={fieldClass} />
+          <span className="mt-1 block text-xs text-gray-500">타겟 번호(P1, P2…). 저장 파일 이름에 붙습니다.</span>
         </label>
-        <label className="block">
-          <span className="text-sm font-medium">소구 강도</span>
-          <select value={fields.mood} onChange={(e) => set("mood", e.target.value as Mood)} className={fieldClass}>
-            <option>HOT</option>
-            <option>WARM</option>
-            <option>COLD</option>
+        <label className="block md:col-span-3">
+          <span className="text-sm font-medium">소구 강도 (무드)</span>
+          <select
+            value={fields.mood}
+            onChange={(e) => set("mood", e.target.value as Mood)}
+            className={`${fieldClass} md:max-w-xs`}
+          >
+            {(Object.keys(MOOD_LABELS) as Mood[]).map((mood) => (
+              <option key={mood} value={mood}>
+                {mood} · {MOOD_LABELS[mood].name}
+              </option>
+            ))}
           </select>
+          <span className="mt-1 block text-xs text-gray-500">{MOOD_LABELS[fields.mood].guide}. 카피 톤과 이미지 연출에 반영됩니다.</span>
         </label>
       </div>
 
@@ -362,7 +458,7 @@ export default function InputForm({ initial, onCreated }: Props) {
         />
       )}
 
-      {error && <p className="text-sm text-danger">{error}</p>}
+      {error && <div className="text-sm text-danger"><ErrorText message={error} /></div>}
       <div className="flex items-center gap-3">
         <button
           disabled={busy}
@@ -375,7 +471,7 @@ export default function InputForm({ initial, onCreated }: Props) {
         <p className="text-xs text-gray-500">
           {missing.length > 0
             ? `아직 필요한 것: ${missing.map((m) => m.label).join(", ")}`
-            : "시작하면 ① Pod 순서를 바로 만들고, ② 카피 → ③ 이미지 → ④ 시안 조립 순서로 진행합니다."}
+            : "시작하면 ① Pod 순서·레이아웃을 바로 만들고, ② 카피 → ③ 이미지 → ④ 최종 시안 순서로 진행합니다."}
         </p>
       </div>
     </form>

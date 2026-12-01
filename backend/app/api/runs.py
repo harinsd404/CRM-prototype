@@ -23,7 +23,7 @@ from app.core.domain import LAYOUT_RATIOS, NO_SAFE_ZONE
 from app.core import templates
 from app.core.feedback import FeedbackIn, add_feedback
 from app.core.templates import ProfileConflict, TemplateNameTaken, TemplateOut, get_template
-from app.core.state import MAIN_SLOT, STEP_ORDER, ImageAdjust, Job, Option, RunInput, RunState, SlotState
+from app.core.state import MAIN_SLOT, STEP_ORDER, ImageAdjust, Job, Option, RunInput, RunState, SlotState, UndoPoint
 from app.steps import STEPS, Step
 from app.steps.copy import CopyOption, CopyStep
 from app.steps.image import ImageOption, ImageStep
@@ -84,6 +84,8 @@ class RunSummary(BaseModel):
     completed_steps: list[str]  # 선택까지 끝낸 단계
     has_html: bool  # ④ 시안을 조립했는지
     input: RunInput  # "이 입력으로 새로 만들기"에 쓴다
+    name: str | None = None
+    archived: bool = False
 
 
 @router.get("", response_model=list[RunSummary])
@@ -100,9 +102,29 @@ def list_runs(user: CurrentUser) -> list[RunSummary]:
             completed_steps=[name for name in STEP_ORDER if _is_complete(run, name)],
             has_html=run.html is not None,
             input=run.input,
+            name=run.name,
+            archived=run.archived,
         )
         for run in store.list_runs(user.id)
     ]
+
+
+class RunPatch(BaseModel):
+    name: str | None = Field(None, max_length=100)
+    archived: bool | None = None
+
+
+@router.patch("/{run_id}", response_model=RunState)
+def update_run(run_id: str, body: RunPatch, user: CurrentUser) -> RunState:
+    _get_run(run_id, user)
+
+    def apply(run: RunState) -> None:
+        if "name" in body.model_fields_set:
+            run.name = (body.name or "").strip() or None
+        if body.archived is not None:
+            run.archived = body.archived
+
+    return store.mutate_run(run_id, apply)
 
 
 def _is_complete(run: RunState, step_name: str) -> bool:
@@ -212,7 +234,7 @@ async def generate_step(
             generated = await step.generate(run, slots, feedback)
         except Exception as e:
             logger.exception("%s 단계 생성 실패", step_name)
-            raise JobFailed(f"'{step_name}' 생성에 실패했습니다: {e}") from e
+            raise JobFailed(f"'{step_name}' 생성에 실패했습니다. 다시 생성해 주세요.\n{e}") from e
 
         def apply(fresh: RunState) -> None:
             state = fresh.steps[step_name]
@@ -232,6 +254,8 @@ class JobFailed(Exception):
 
 
 _jobs: set[asyncio.Task] = set()  # 돌고 있는 작업 (참조를 들고 있지 않으면 끝나기 전에 사라질 수 있다)
+_running: dict[str, tuple[str, asyncio.Task]] = {}
+_stopped: set[str] = set()
 
 
 def _start_job(
@@ -250,6 +274,20 @@ def _start_job(
 
     def begin(fresh: RunState) -> None:
         fresh.job = job
+        slots = fresh.steps[step_name].slots
+        replaces = kind == "revise" or (slot in slots if slot else bool(slots))
+        fresh.undo = (
+            UndoPoint(
+                job_id=job.id,
+                kind=kind,
+                step=step_name,
+                slot=slot,
+                steps={n: fresh.steps[n].model_copy(deep=True) for n in STEP_ORDER[STEP_ORDER.index(step_name) :]},
+                html=fresh.html,
+            )
+            if replaces
+            else None
+        )
         if on_start:
             on_start(fresh)
 
@@ -268,18 +306,23 @@ def _start_job(
             # 서버 종료(systemctl restart, 개발 중 --reload)로 작업이 취소됨. CancelledError는 Exception이 아니라
             # 그냥 두면 오류 없이 끝난 것으로 저장돼 화면이 성공으로 보고, 만드는 중 표시(pending)가 영원히 남았다
             cancelled = True
-            error = store.JOB_INTERRUPTED
+            if job.id in _stopped:
+                _stopped.discard(job.id)
+            else:
+                error = store.JOB_INTERRUPTED
         except JobFailed as e:
             error = str(e)
         except HTTPException as e:
             error = str(e.detail)
         except Exception as e:
             logger.exception("작업 실패: %s/%s", step_name, slot)
-            error = f"작업에 실패했습니다: {e}"
+            error = f"작업에 실패했습니다. 다시 시도해 주세요.\n{e}"
         finally:
             def end(fresh: RunState) -> None:
                 if fresh.job and fresh.job.id == job.id:
                     fresh.job = job.model_copy(update={"error": error}) if error else None
+                if (error or cancelled) and fresh.undo and fresh.undo.job_id == job.id:
+                    fresh.undo = None
                 if cancelled:
                     for step_state in fresh.steps.values():
                         for slot_state in step_state.slots.values():
@@ -294,8 +337,46 @@ def _start_job(
 
     task = asyncio.create_task(runner())
     _jobs.add(task)
-    task.add_done_callback(_jobs.discard)
+    _running[run_id] = (job.id, task)
+
+    def done(finished: asyncio.Task) -> None:
+        _jobs.discard(finished)
+        if _running.get(run_id, (None,))[0] == job.id:
+            del _running[run_id]
+
+    task.add_done_callback(done)
     return state
+
+
+@router.post("/{run_id}/undo", response_model=RunState)
+def undo_job(run_id: str, user: CurrentUser) -> RunState:
+    """마지막 다시 생성·수정 요청 전으로 되돌린다."""
+    _get_run(run_id, user)
+
+    def apply(run: RunState) -> None:
+        point = run.undo
+        if point is None:
+            raise HTTPException(409, "되돌릴 작업이 없습니다.")
+        run.steps.update(point.steps)
+        run.html = point.html
+        run.undo = None
+
+    with guard.run_lock(run_id):
+        return store.mutate_run(run_id, apply)
+
+
+@router.post("/{run_id}/job/cancel", response_model=RunState)
+async def cancel_job(run_id: str, user: CurrentUser) -> RunState:
+    """돌고 있는 생성·수정을 멈춘다. 이미지는 생성 전 안으로 되돌린다."""
+    run = _get_run(run_id, user)
+    entry = _running.get(run_id)
+    if run.job is None or run.job.error or entry is None or entry[0] != run.job.id:
+        raise HTTPException(409, "멈출 작업이 없습니다.")
+    job_id, task = entry
+    _stopped.add(job_id)
+    task.cancel()
+    await asyncio.wait({task}, timeout=10)
+    return _get_run(run_id, user)
 
 
 def _start_image_job(step: Step, run: RunState, slots: list[str], feedback: str | None) -> RunState:
@@ -345,7 +426,7 @@ def _start_image_job(step: Step, run: RunState, slots: list[str], feedback: str 
             store.mutate_run(run.id, restore)
             if isinstance(e, asyncio.CancelledError):
                 raise
-            raise JobFailed(f"'image' 생성에 실패했습니다: {e}") from e
+            raise JobFailed(f"이미지 생성에 실패했습니다. 다시 생성해 주세요.\n{e}") from e
 
         # 안은 끝나는 대로 이미 붙었다 (collect_options가 돌려주는 순서와 같다). 남은 표시만 정리한다
         def finish(fresh: RunState) -> None:
@@ -377,12 +458,11 @@ def select_option(run_id: str, step_name: str, body: SelectRequest, user: Curren
             try:
                 edited = step.make_edited_option(run, body.slot, slot.options[body.index].angle, body.edited)
             except ValidationError as e:
-                raise HTTPException(422, f"수정 내용 형식이 맞지 않습니다: {e}") from e
+                raise HTTPException(422, f"수정 내용 형식이 맞지 않습니다.\n{e}") from e
             except ValueError as e:  # 입력에 없는 Pod 이름 등
                 raise HTTPException(422, str(e)) from e
 
-        slot.selected = body.index
-        slot.edited = edited
+        slot.choose(body.index, edited)
         _apply_change(run, step_name, before)
 
     return store.mutate_run(run_id, apply)
@@ -418,7 +498,7 @@ async def revise_option(run_id: str, step_name: str, body: ReviseRequest, user: 
                 revised = await step.revise_option(run, body.slot, ImageOption.model_validate(base.content), request)
             except Exception as e:
                 logger.exception("%s 수정 요청 실패", step_name)
-                raise JobFailed(f"수정 요청 처리에 실패했습니다: {e}") from e
+                raise JobFailed(f"수정 요청을 처리하지 못했습니다. 다시 시도해 주세요.\n{e}") from e
             option = step.make_option(run, body.slot, f"{body.index + 1}번 수정 · {request}", revised)
 
             def add(fresh: RunState) -> None:
@@ -428,7 +508,7 @@ async def revise_option(run_id: str, step_name: str, body: ReviseRequest, user: 
                     raise JobFailed(f"수정하는 사이 '{body.slot}' 이미지가 다시 생성되었습니다.")
                 before = _snapshot(fresh)
                 target.options.append(option)
-                target.selected, target.edited = len(target.options) - 1, None
+                target.choose(len(target.options) - 1)
                 _apply_change(fresh, step_name, before)
 
             store.mutate_run(run_id, add)
@@ -449,7 +529,7 @@ async def revise_option(run_id: str, step_name: str, body: ReviseRequest, user: 
             revised = await step.revise_pods(run, copy, body.pods, request)
         except Exception as e:
             logger.exception("%s 수정 요청 실패", step_name)
-            raise JobFailed(f"수정 요청 처리에 실패했습니다: {e}") from e
+            raise JobFailed(f"수정 요청을 처리하지 못했습니다. 다시 시도해 주세요.\n{e}") from e
         edited = step.make_option(run, body.slot, base.angle, revised)
 
         def apply(fresh: RunState) -> None:
@@ -457,7 +537,7 @@ async def revise_option(run_id: str, step_name: str, body: ReviseRequest, user: 
             if target is None or body.index >= len(target.options):
                 raise JobFailed("수정하는 사이 카피안이 다시 생성되었습니다.")
             before = _snapshot(fresh)
-            target.selected, target.edited = body.index, edited
+            target.choose(body.index, edited)
             _apply_change(fresh, step_name, before)
 
         store.mutate_run(run_id, apply)
@@ -517,7 +597,7 @@ def _follow_pod_order(run: RunState) -> None:
     order = [item["pod"] for item in run.selected("pod")["items"]]
     rank = {pod: i for i, pod in enumerate(order)}
     step = STEPS["copy"]
-    for option in [*slot.options, *([slot.edited] if slot.edited else [])]:
+    for option in [*slot.options, *([slot.edited] if slot.edited else []), *slot.kept_edits.values()]:
         pods = sorted(option.content["pods"], key=lambda p: rank.get(p["pod"], len(order)))
         copy = CopyOption.model_validate({**option.content, "pods": pods})
         option.warnings = step.postprocess(run, MAIN_SLOT, copy)
@@ -602,7 +682,7 @@ def _apply_page_edit(run: RunState, edit: PageEdit) -> None:
         try:
             slot.edited = STEPS[step_name].make_edited_option(run, MAIN_SLOT, current.angle, change(current.content))
         except ValidationError as e:
-            raise HTTPException(422, f"수정 내용 형식이 맞지 않습니다: {e}") from e
+            raise HTTPException(422, f"수정 내용 형식이 맞지 않습니다.\n{e}") from e
         except ValueError as e:  # 입력에 없는 Pod 이름 등
             raise HTTPException(422, str(e)) from e
         _apply_change(run, step_name, before)
@@ -630,7 +710,7 @@ def _apply_page_edit(run: RunState, edit: PageEdit) -> None:
         if not 0 <= index < len(slot.options):
             raise HTTPException(400, f"'{pod}' 이미지는 0~{len(slot.options) - 1}번 안 중에서 고를 수 있습니다.")
         before = _snapshot(run)
-        slot.selected, slot.edited = index, None
+        slot.choose(index)
         _apply_change(run, "image", before)
 
     if edit.adjust:
@@ -666,7 +746,7 @@ def save_page_edit(run_id: str, edit: PageEdit, user: CurrentUser) -> RunState:
     def apply(run: RunState) -> None:
         # 생성·수정 작업이 끝나며 같은 슬롯을 고르면 이 확정을 말없이 덮는다. 화면은 버튼을 꺼 두지만 다른 탭·직접 요청도 막는다
         if run.job is not None and run.job.error is None:
-            raise HTTPException(409, "생성·수정 작업이 도는 중입니다. 작업이 끝난 뒤에 확정해 주세요.")
+            raise HTTPException(409, "생성·수정 작업이 도는 중입니다. 작업이 끝난 뒤에 적용해 주세요.")
         _apply_page_edit(run, edit)
         _render(run)
 

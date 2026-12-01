@@ -11,6 +11,8 @@ import {
 } from "../types";
 import FeedbackItem from "./FeedbackItem";
 import { Spinner } from "./icons";
+import { ErrorText } from "./ErrorMessage";
+import { confirmAction } from "./ConfirmDialog";
 
 const selectClass = "rounded-lg border bg-white p-2 text-sm";
 
@@ -36,7 +38,7 @@ export default function FeedbackPage({ onOpenRun }: { onOpenRun: (runId: string)
     load();
   };
   const remove = async (id: number) => {
-    if (!window.confirm("이 피드백을 지웁니다. 되돌릴 수 없습니다. 계속할까요?")) return;
+    if (!(await confirmAction("이 피드백을 지웁니다. 되돌릴 수 없습니다.", { confirmLabel: "지우기", danger: true }))) return;
     await api.deleteFeedback(id).catch((e: Error) => setError(e.message));
     load();
   };
@@ -99,7 +101,7 @@ export default function FeedbackPage({ onOpenRun }: { onOpenRun: (runId: string)
         </select>
       </div>
 
-      {error && <p className="mt-4 text-sm text-danger">{error}</p>}
+      {error && <div className="mt-4 text-sm text-danger"><ErrorText message={error} /></div>}
       {items === null && !error && (
         <div className="flex justify-center py-10">
           <Spinner className="h-5 w-5 text-gray-400" />

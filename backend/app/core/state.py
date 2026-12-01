@@ -163,11 +163,22 @@ class SlotState(BaseModel):
     options: list[Option] = []
     selected: int | None = None
     edited: Option | None = None  # 사람이 선택한 안을 고친 경우
+    kept_edits: dict[int, Option] = {}  # 다른 안을 고르면서 남겨 둔 수정본. 그 안을 다시 고르면 되살린다
     pending: int = 0  # 아직 만드는 중인 안의 수. 이미지는 한 장씩 끝나는 대로 options에 붙는다
     # 이 안들을 만든 뒤 앞 단계에서 바뀐 점 (예: 이미지를 만든 뒤 그 Pod의 카피를 고침). 다시 생성하면 비워진다
     stale: list[str] = []
     # 끝내 실패한 안의 이유 (이번 생성에서). 화면에 "1개 안 실패: 이미지 모델 사용량 초과"처럼 보여 준다. 다시 생성하면 비워진다
     failures: list[str] = []
+
+    def choose(self, index: int, edited: Option | None = None) -> None:
+        if index == self.selected:
+            self.edited = edited
+            return
+        if self.selected is not None and self.edited is not None:
+            self.kept_edits[self.selected] = self.edited
+        restored = self.kept_edits.pop(index, None)
+        self.selected = index
+        self.edited = edited if edited is not None else restored
 
     @property
     def selected_option(self) -> Option | None:
@@ -208,6 +219,15 @@ class ImageAdjust(BaseModel):
         return self == ImageAdjust()
 
 
+class UndoPoint(BaseModel):
+    job_id: str
+    kind: Literal["generate", "revise"]
+    step: str
+    slot: str | None = None
+    steps: dict[str, StepState]
+    html: str | None = None
+
+
 class RunState(BaseModel):
     id: str
     created_at: datetime
@@ -218,6 +238,9 @@ class RunState(BaseModel):
     # 이미지 주소 → 미세 조정 값. 이미지마다 따로 두어, 다른 안으로 바꿨다 돌아와도 그 이미지의 조정이 남는다
     image_adjust: dict[str, ImageAdjust] = {}
     job: Job | None = None  # 지금 도는 작업, 또는 마지막 작업이 실패했으면 그 오류
+    undo: UndoPoint | None = None
+    name: str | None = None
+    archived: bool = False
 
     def selected(self, step_name: str, slot: str = MAIN_SLOT) -> dict[str, Any]:
         option = self.steps[step_name].slots[slot].selected_option

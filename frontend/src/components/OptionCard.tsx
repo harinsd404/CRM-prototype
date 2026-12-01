@@ -1,7 +1,7 @@
 import { withBase } from "../api";
 import { useState, type KeyboardEvent } from "react";
 import type { CopyContent, ImageContent, Option, PodContent, StepName } from "../types";
-import { LAYOUT_LABELS } from "../types";
+import { LAYOUT_LABELS, LAYOUT_SHORT } from "../types";
 import { CheckIcon } from "./icons";
 import ImageLightbox from "./ImageLightbox";
 import LayoutIcon from "./LayoutIcon";
@@ -169,7 +169,9 @@ function PodBody({ content, original }: { content: PodContent; original: PodCont
                 <span className="flex-1" />
                 <span className="flex items-center gap-1.5" title={LAYOUT_LABELS[item.layout]}>
                   <LayoutIcon layout={item.layout} />
-                  <span className="font-mono text-xs text-gray-500">{item.layout}</span>
+                  <span className="text-xs text-gray-500">
+                    <span className="font-mono">{item.layout}</span> {LAYOUT_SHORT[item.layout]}
+                  </span>
                 </span>
               </div>
               {changed && before && (

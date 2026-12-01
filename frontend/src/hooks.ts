@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { RunState } from "./types";
+import { confirmAction } from "./components/ConfirmDialog";
 
 /** 생성이 도는 동안 실행을 주기적으로 다시 읽는다. 이미지는 한 장씩 끝나는 대로 저장되므로 바로 화면에 나온다.
  *  늦게 도착한 읽기 결과가 더 최신 실행을 덮지 않도록 updated_at이 더 새로울 때만 반영한다. */
@@ -33,4 +34,65 @@ export function useLeaveWarning(active: boolean) {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [active]);
+}
+
+export function useElapsed(key: string | null) {
+  const [start, setStart] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!key) return;
+    setStart(Date.now());
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [key]);
+  return Math.max(0, Math.floor((now - start) / 1000));
+}
+
+const leaveGuards = new Set<{ current: string | null }>();
+
+export function useLeaveGuard(message: string | null) {
+  const ref = useRef(message);
+  ref.current = message;
+  useEffect(() => {
+    leaveGuards.add(ref);
+    return () => {
+      leaveGuards.delete(ref);
+    };
+  }, []);
+  useLeaveWarning(message !== null);
+}
+
+export async function confirmLeave(fallback?: { message: string; confirmLabel: string }) {
+  const guard = [...leaveGuards].map((g) => g.current).find(Boolean);
+  if (guard) return confirmAction(guard, { confirmLabel: "이동하기", danger: true });
+  return !fallback || confirmAction(fallback.message, { confirmLabel: fallback.confirmLabel });
+}
+
+export function useEditDraft<T>(saved: T, onSaved: () => void) {
+  const [value, setValue] = useState(saved);
+  const [base, setBase] = useState(saved);
+  const savedKey = JSON.stringify(saved);
+  const valueKey = JSON.stringify(value);
+  const baseKey = JSON.stringify(base);
+  const notifySaved = useRef(onSaved);
+  notifySaved.current = onSaved;
+  useEffect(() => {
+    if (savedKey === baseKey) return;
+    if (valueKey === savedKey && valueKey !== baseKey) notifySaved.current();
+    if (valueKey === baseKey || valueKey === savedKey) {
+      setValue(JSON.parse(savedKey) as T);
+      setBase(JSON.parse(savedKey) as T);
+    }
+  }, [savedKey]);
+  return {
+    value,
+    setValue,
+    changed: valueKey !== savedKey,
+    outdated: savedKey !== baseKey && valueKey !== savedKey,
+    reload: () => {
+      setValue(saved);
+      setBase(saved);
+    },
+  };
 }

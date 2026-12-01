@@ -35,32 +35,68 @@ export function setUnauthorizedHandler(handler: () => void) {
   onUnauthorized = handler;
 }
 
+let connected = true;
+const connectionListeners = new Set<(connected: boolean) => void>();
+function setConnected(next: boolean) {
+  if (next === connected) return;
+  connected = next;
+  connectionListeners.forEach((listener) => listener(next));
+}
+export function onConnectionChange(listener: (connected: boolean) => void) {
+  connectionListeners.add(listener);
+  return () => {
+    connectionListeners.delete(listener);
+  };
+}
+
+function friendlyError(status: number, detail: string | null, path: string): string {
+  if (status === 401 && !path.startsWith("/auth/")) return "로그인이 풀렸습니다. 다시 로그인해 주세요.";
+  if (status === 422) return detail?.match(/[가-힣]/) ? detail : `입력 형식이 맞지 않습니다.${detail ? `\n${detail}` : ""}`;
+  if (status === 429) return detail ?? "요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요.";
+  if (status === 502 || status === 503 || status === 504)
+    return `AI 서버가 바쁘거나 응답이 늦습니다. 잠시 뒤 다시 시도해 주세요.${detail ? `\n${detail}` : ""}`;
+  if (status >= 500) return `서버에서 오류가 났습니다. 잠시 뒤 다시 시도해 주세요.${detail ? `\n${detail}` : ""}`;
+  return detail ?? `요청을 처리하지 못했습니다. (${status})`;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}/api${path}`, {
-    headers: { "Content-Type": "application/json" },
-    ...init,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api${path}`, {
+      headers: { "Content-Type": "application/json" },
+      ...init,
+    });
+  } catch (err) {
+    setConnected(false);
+    throw new Error(`서버에 연결할 수 없습니다. 인터넷 연결이나 서버 상태를 확인해 주세요.\n${(err as Error).message}`);
+  }
+  setConnected(res.status !== 502 && res.status !== 503 && res.status !== 504);
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith("/auth/")) onUnauthorized();
     const body = await res.json().catch(() => null);
     const detail = body?.detail;
     // FastAPI 입력 검증 오류(422)는 detail이 배열이다
     const message = Array.isArray(detail) ? detail.map((d) => d.msg).join(", ") : detail;
-    throw new Error(typeof message === "string" ? message : `${res.status} ${res.statusText}`);
+    throw new Error(friendlyError(res.status, typeof message === "string" ? message : null, path));
   }
   return res.json();
 }
 
 const JOB_POLL_MS = 2000;
 const JOB_POLL_ERRORS = 10; // 이만큼 연달아 읽기에 실패하면(네트워크 끊김 등) 기다리기를 그만둔다
+const JOB_TIMEOUT_MS = 10 * 60 * 1000;
+const JOB_TIMEOUT_MESSAGE = "10분이 지나도 끝나지 않았습니다. '생성 중지'를 누른 뒤 다시 시도해 주세요.";
 
 /** 서버 작업(run.job)이 끝날 때까지 실행을 다시 읽는다. 성공하면 job이 사라진 실행을, 실패하면 job.error로 오류를 던진다.
  * 생성은 서버에서 계속 돌므로 요청이 Cloudflare 100초 제한에 걸리지 않는다. 중간 결과(이미지 한 장씩)는 useRunPolling이 보여 준다. */
-export async function waitForJob(started: RunState): Promise<RunState> {
+export async function waitForJob(started: RunState, onStart?: (run: RunState) => void): Promise<RunState> {
   const job = started.job;
   if (!job || job.error) return started;
+  onStart?.(started);
+  const deadline = Date.now() + JOB_TIMEOUT_MS;
   let failures = 0;
   for (;;) {
+    if (Date.now() > deadline) throw new Error(JOB_TIMEOUT_MESSAGE);
     await new Promise((resolve) => window.setTimeout(resolve, JOB_POLL_MS));
     let run: RunState;
     try {
@@ -100,6 +136,9 @@ export const api = {
     request<RunState>("/runs", { method: "POST", body: JSON.stringify(input) }),
 
   getRun: (runId: string) => request<RunState>(`/runs/${runId}`),
+
+  updateRun: (runId: string, body: { name?: string | null; archived?: boolean }) =>
+    request<RunState>(`/runs/${runId}`, { method: "PATCH", body: JSON.stringify(body) }),
 
   // 제품 템플릿 (모두가 함께 쓴다)
   listTemplates: () => request<TemplateSummary[]>("/templates"),
@@ -171,19 +210,36 @@ export const api = {
 
   // slot을 주면 그 슬롯(이미지 단계의 Pod 하나)만 다시 생성한다. feedback은 모든 안에 반영할 사람의 수정 요청.
   // 서버는 작업만 시작하고 바로 응답하므로, 작업이 끝날 때까지 기다렸다가 끝난 실행을 돌려준다
-  generate: async (runId: string, step: StepName, slot?: string, feedback?: string) =>
+  generate: async (
+    runId: string,
+    step: StepName,
+    slot?: string,
+    feedback?: string,
+    onStart?: (run: RunState) => void,
+  ) =>
     waitForJob(
       await request<RunState>(
         `/runs/${runId}/steps/${step}/generate${slot ? `?slot=${encodeURIComponent(slot)}` : ""}`,
         { method: "POST", body: JSON.stringify({ feedback: feedback ?? null }) },
       ),
+      onStart,
     ),
 
   // 고른 안의 일부를 요청대로 고친다. 이미지: 그 이미지를 고친 새 안 추가 / 카피: pods에 적은 Pod만(전체 가능) 다시 쓰기
-  revise: async (runId: string, step: StepName, body: { slot: string; index: number; request: string; pods?: string[] }) =>
+  revise: async (
+    runId: string,
+    step: StepName,
+    body: { slot: string; index: number; request: string; pods?: string[] },
+    onStart?: (run: RunState) => void,
+  ) =>
     waitForJob(
       await request<RunState>(`/runs/${runId}/steps/${step}/revise`, { method: "POST", body: JSON.stringify(body) }),
+      onStart,
     ),
+
+  undo: (runId: string) => request<RunState>(`/runs/${runId}/undo`, { method: "POST" }),
+
+  cancelJob: (runId: string) => request<RunState>(`/runs/${runId}/job/cancel`, { method: "POST" }),
 
   // edited의 형식은 백엔드가 단계별 스키마로 검증한다 (틀리면 422)
   select: (runId: string, step: StepName, slot: string, index: number, edited?: StepContents[StepName]) =>

@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
-import { api, setUnauthorizedHandler } from "./api";
+import { useCallback, useEffect, useState } from "react";
+import { api, onConnectionChange, setUnauthorizedHandler } from "./api";
 import ErrorMessage from "./components/ErrorMessage";
 import FeedbackPage from "./components/FeedbackPage";
 import FeedbackPanel from "./components/FeedbackPanel";
+import Glossary from "./components/Glossary";
+import { ConfirmHost } from "./components/ConfirmDialog";
+import { UndoToastHost } from "./components/UndoToast";
 import HtmlPreview from "./components/HtmlPreview";
 import InputForm from "./components/InputForm";
 import LoginForm from "./components/LoginForm";
@@ -13,6 +16,7 @@ import TemplatesPage from "./components/TemplatesPage";
 import { ColorChips } from "./components/ColorLineupField";
 import Stepper from "./components/Stepper";
 import { Spinner } from "./components/icons";
+import { confirmLeave } from "./hooks";
 import { STEP_ORDER, isStepComplete, type Me, type RunInput, type RunState } from "./types";
 
 // 새로고침해도 이어서 작업할 수 있게 run id를 URL(?run=)에 둔다.
@@ -41,6 +45,21 @@ export default function App() {
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [autoStartRun, setAutoStartRun] = useState<string | null>(null); // 방금 만든 실행: ① 생성을 바로 시작
+  const [connected, setConnected] = useState(true);
+  useEffect(() => onConnectionChange(setConnected), []);
+  useEffect(() => {
+    if (connected) return;
+    const timer = window.setInterval(() => api.me().catch(() => null), 5000);
+    return () => window.clearInterval(timer);
+  }, [connected]);
+  const [failedRunId, setFailedRunId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; href: string } | null>(null);
+  const showToast = useCallback((message: string, href: string) => setToast({ message, href }), []);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => setMe(null));
@@ -73,6 +92,7 @@ export default function App() {
       },
       (e: Error) => {
         writeRunId(null);
+        setFailedRunId(runId);
         setLoadError(e.message);
       },
     );
@@ -86,7 +106,12 @@ export default function App() {
     requestAnimationFrame(scrollToTop);
   };
 
-  const goHome = (next: Home) => {
+  const goHome = async (next: Home) => {
+    if (!(await confirmLeave())) return;
+    leaveTo(next);
+  };
+
+  const leaveTo = (next: Home) => {
     writeRunId(null);
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
     scrollToTop();
@@ -97,14 +122,18 @@ export default function App() {
   };
 
   // 진행 상황은 서버에 남아 있어서 내 작업 목록에서 언제든 이어서 만들 수 있다
-  const reset = () => {
-    if (run && !window.confirm("입력 화면으로 돌아갑니다. 지금 입력값은 그대로 채워 둡니다. 계속할까요?")) return;
-    goHome({ view: "new", input: run?.input ?? null });
+  const reset = async () => {
+    const fallback = run
+      ? { message: "입력 화면으로 돌아갑니다. 지금 입력값은 그대로 채워 둡니다.", confirmLabel: "새로 만들기" }
+      : undefined;
+    if (!(await confirmLeave(fallback))) return;
+    leaveTo({ view: "new", input: run?.input ?? null });
   };
 
   const logout = async () => {
+    if (!(await confirmLeave())) return;
     await api.logout().catch(() => null);
-    goHome({ view: "list" });
+    leaveTo({ view: "list" });
     setMe(null);
   };
 
@@ -119,6 +148,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
+      <ConfirmHost />
+      <UndoToastHost />
       <header className="sticky top-0 z-10 border-b bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-2.5 text-sm">
           <button onClick={() => goHome({ view: "list" })} className="font-semibold text-ink">
@@ -149,6 +180,7 @@ export default function App() {
             >
               템플릿
             </button>
+            <Glossary />
             <span className="text-gray-300">|</span>
             <span className="text-gray-500">{me.username}</span>
             <button onClick={logout} className="text-gray-500 hover:text-gray-900">
@@ -156,6 +188,11 @@ export default function App() {
             </button>
           </nav>
         </div>
+        {!connected && (
+          <p role="status" className="border-t bg-amber-50 px-6 py-2 text-center text-sm text-amber-900">
+            서버와 연결이 끊겼습니다. 다시 연결되면 이어서 진행됩니다.
+          </p>
+        )}
         {/* 실행 중에는 진행 단계도 위에 고정해 둔다 */}
         {run && (
           <div className="mx-auto flex max-w-6xl justify-center border-t px-6 py-3">
@@ -165,7 +202,13 @@ export default function App() {
       </header>
 
       <main className={`mx-auto max-w-6xl space-y-6 px-6 pt-8 ${run ? "pb-28" : "pb-8"}`}>
-        {loadError && <ErrorMessage message={loadError} onClose={() => setLoadError(null)} />}
+        {loadError && (
+          <ErrorMessage
+            message={loadError}
+            onClose={() => setLoadError(null)}
+            onRetry={failedRunId ? () => openRun(failedRunId) : undefined}
+          />
+        )}
 
         {!run ? (
           home.view === "list" ? (
@@ -181,8 +224,7 @@ export default function App() {
         ) : (
           <>
             <section className="rounded-xl border bg-white p-5 text-sm">
-              <p className="text-xs text-gray-400">실행 {run.id}</p>
-              <p className="mt-2">
+              <p>
                 <span className="font-semibold">{run.input.target_id}</span> {run.input.persona} · 소구 강도 {run.input.mood}
               </p>
               <p className="mt-1 text-gray-600">
@@ -202,6 +244,7 @@ export default function App() {
                   onChange={setRun}
                   autoStart={i === 0 && autoStartRun === run.id}
                   onAutoStarted={() => setAutoStartRun(null)}
+                  onNotice={showToast}
                 />
               );
             })}
@@ -211,8 +254,8 @@ export default function App() {
             <footer className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-5">
               <p className="text-sm text-gray-500">
                 {run.html
-                  ? "완성된 시안을 HTML·이미지·폰트·html_input.json 묶음(ZIP)으로 저장합니다."
-                  : "④에서 시안을 조립하면 저장할 수 있습니다. 진행 상황은 자동으로 저장됩니다."}
+                  ? "완성된 시안을 HTML·이미지·폰트·html_input.json 묶음(ZIP)으로 내려받습니다."
+                  : "④에서 시안을 조립하면 내려받을 수 있습니다. 진행 상황은 자동으로 저장됩니다."}
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 {notice && <span className="text-sm text-success">{notice}</span>}
@@ -230,7 +273,7 @@ export default function App() {
                   onClick={reset}
                   className="rounded-lg border bg-white px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
                 >
-                  다시 시작하기
+                  이 입력으로 새로 만들기
                 </button>
                 {run.html ? (
                   <a
@@ -238,19 +281,33 @@ export default function App() {
                     download
                     className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover active:bg-primary-pressed"
                   >
-                    저장하기
+                    ZIP 내려받기
                   </a>
                 ) : (
                   <button
                     disabled
                     className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white opacity-40"
                   >
-                    저장하기
+                    ZIP 내려받기
                   </button>
                 )}
               </div>
             </footer>
 
+            {toast && (
+              <div
+                role="status"
+                className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full bg-gray-900 px-5 py-3 text-sm text-white shadow-lg"
+              >
+                {toast.message}
+                <a href={toast.href} onClick={() => setToast(null)} className="font-semibold text-primary-soft underline">
+                  보기
+                </a>
+                <button onClick={() => setToast(null)} aria-label="알림 닫기" className="text-gray-400 hover:text-white">
+                  ✕
+                </button>
+              </div>
+            )}
             {/* 오른쪽 아래 떠 있는 버튼으로 어디서든 연다 (아래 여백 pb-28은 이 버튼 자리) */}
             <FeedbackPanel key={run.id} run={run} />
             {savingTemplate && (

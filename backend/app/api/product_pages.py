@@ -35,7 +35,7 @@ async def import_page(body: PageImportRequest, user: CurrentUser) -> PageImportR
         raise HTTPException(400, str(e)) from e
     except Exception as e:
         logger.exception("제품 페이지 가져오기 실패")
-        raise HTTPException(502, f"제품 페이지를 정리하지 못했습니다: {e}") from e
+        raise HTTPException(502, f"제품 페이지를 정리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.\n{e}") from e
 
 
 class ImageImportRequest(BaseModel):

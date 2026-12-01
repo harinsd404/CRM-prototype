@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import type { RunState, TemplateSummary } from "../types";
+import { ErrorText } from "./ErrorMessage";
+import { confirmAction } from "./ConfirmDialog";
 
 interface Props {
   run: RunState;
@@ -39,7 +41,13 @@ export default function SaveTemplateDialog({ run, onClose, onSaved }: Props) {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (mode === "overwrite" && !window.confirm(`'${target?.name}' 템플릿을 이 실행의 내용으로 덮어씁니다. 모든 사용자에게 바뀝니다. 계속할까요?`))
+    if (
+      mode === "overwrite" &&
+      !(await confirmAction(`'${target?.name}' 템플릿을 이 실행의 내용으로 덮어씁니다. 모든 사용자에게 바뀝니다.`, {
+        confirmLabel: "덮어쓰기",
+        danger: true,
+      }))
+    )
       return;
     setBusy(true);
     setError(null);
@@ -127,7 +135,7 @@ export default function SaveTemplateDialog({ run, onClose, onSaved }: Props) {
           </span>
         </label>
 
-        {error && <p className="text-sm text-danger">{error}</p>}
+        {error && <div className="text-sm text-danger"><ErrorText message={error} /></div>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-lg border px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
             취소
