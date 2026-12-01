@@ -239,6 +239,8 @@ class RunState(BaseModel):
     image_adjust: dict[str, ImageAdjust] = {}
     job: Job | None = None  # 지금 도는 작업, 또는 마지막 작업이 실패했으면 그 오류
     undo: UndoPoint | None = None
+    name: str | None = None
+    archived: bool = False
 
     def selected(self, step_name: str, slot: str = MAIN_SLOT) -> dict[str, Any]:
         option = self.steps[step_name].slots[slot].selected_option

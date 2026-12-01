@@ -84,6 +84,8 @@ class RunSummary(BaseModel):
     completed_steps: list[str]  # 선택까지 끝낸 단계
     has_html: bool  # ④ 시안을 조립했는지
     input: RunInput  # "이 입력으로 새로 만들기"에 쓴다
+    name: str | None = None
+    archived: bool = False
 
 
 @router.get("", response_model=list[RunSummary])
@@ -100,9 +102,29 @@ def list_runs(user: CurrentUser) -> list[RunSummary]:
             completed_steps=[name for name in STEP_ORDER if _is_complete(run, name)],
             has_html=run.html is not None,
             input=run.input,
+            name=run.name,
+            archived=run.archived,
         )
         for run in store.list_runs(user.id)
     ]
+
+
+class RunPatch(BaseModel):
+    name: str | None = Field(None, max_length=100)
+    archived: bool | None = None
+
+
+@router.patch("/{run_id}", response_model=RunState)
+def update_run(run_id: str, body: RunPatch, user: CurrentUser) -> RunState:
+    _get_run(run_id, user)
+
+    def apply(run: RunState) -> None:
+        if "name" in body.model_fields_set:
+            run.name = (body.name or "").strip() or None
+        if body.archived is not None:
+            run.archived = body.archived
+
+    return store.mutate_run(run_id, apply)
 
 
 def _is_complete(run: RunState, step_name: str) -> bool:
