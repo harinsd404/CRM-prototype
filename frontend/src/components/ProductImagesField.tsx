@@ -3,6 +3,7 @@ import { api, withBase } from "../api";
 import { MAX_EXTRA_PRODUCT_IMAGES, type ImageCheck, type ProductImage, type ProductProfile, type RunInput } from "../types";
 import { Spinner } from "./icons";
 import { ErrorText } from "./ErrorMessage";
+import { notifyUndo } from "./UndoToast";
 
 type Choices = NonNullable<RunInput["product_images"]>;
 
@@ -188,7 +189,14 @@ export default function ProductImagesField({
                   />
                 </label>
                 {url && (
-                  <button type="button" onClick={() => set(slot.role, null)} className="text-gray-500 hover:text-danger">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      set(slot.role, null);
+                      notifyUndo(`'${slot.label}' 사진을 삭제했습니다.`, () => onChange(value));
+                    }}
+                    className="text-gray-500 hover:text-danger"
+                  >
                     삭제
                   </button>
                 )}
@@ -212,7 +220,10 @@ export default function ProductImagesField({
             <div className="mt-1.5 text-xs">
               <button
                 type="button"
-                onClick={() => onExtrasChange(extras.filter((_, j) => j !== i))}
+                onClick={() => {
+                  onExtrasChange(extras.filter((_, j) => j !== i));
+                  notifyUndo(`추가 사진 ${i + 1}을 삭제했습니다.`, () => onExtrasChange(extras));
+                }}
                 className="text-gray-500 hover:text-danger"
               >
                 삭제

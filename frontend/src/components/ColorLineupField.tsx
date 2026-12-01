@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type MouseEvent } from "react";
 import type { VisiblePhoto } from "./ProductImagesField";
 import { ErrorText } from "./ErrorMessage";
+import { notifyUndo } from "./UndoToast";
 
 /** 컬러 하나: 이름(카피·연출안에 쓰는 한국어)과 선택으로 헥스 코드(이미지 생성 때 기준 톤). */
 interface ColorRow {
@@ -363,7 +364,10 @@ export default function ColorLineupField({ value, onChange, photos }: Props) {
                 <span className="font-mono text-[11px] text-gray-400">{color.hex}</span>
                 <button
                   type="button"
-                  onClick={() => onChange(serialize(colors.filter((_, j) => j !== i)))}
+                  onClick={() => {
+                    onChange(serialize(colors.filter((_, j) => j !== i)));
+                    notifyUndo(`'${color.name}' 컬러를 지웠습니다.`, () => onChange(value));
+                  }}
                   className="text-gray-400 hover:text-danger"
                   aria-label={`${color.name} 지우기`}
                 >
