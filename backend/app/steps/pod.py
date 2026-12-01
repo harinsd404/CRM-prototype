@@ -1,8 +1,11 @@
+from math import factorial
+
 from pydantic import BaseModel, Field
 
+from app.config import settings
 from app.core.domain import LAYOUT_DESCRIPTIONS, Layout, pod_rules
-from app.core.state import RunState
-from app.steps.base import TextStep
+from app.core.state import RunState, SlotState
+from app.steps.base import GENERATE_ATTEMPTS, DuplicateOption, OnOption, TextStep, option_label, with_feedback
 
 
 class PodPlanItem(BaseModel):
@@ -52,6 +55,13 @@ def _mock_order(pods: list[str], index: int) -> list[tuple[str, Layout]]:
     return [(pod, _LAYOUT_NAMES[(i + index) % len(_LAYOUT_NAMES)]) for i, pod in enumerate(order)]
 
 
+def avoid_orders_text(orders: list[list[str]]) -> str:
+    if not orders:
+        return ""
+    lines = "\n".join(f"- {' → '.join(order)}" for order in orders)
+    return f"[다른 안에서 이미 쓴 순서 — 이 순서와 다르게 배치]\n{lines}"
+
+
 class PodStep(TextStep):
     name = "pod"
     schema = PodOption
@@ -78,7 +88,35 @@ class PodStep(TextStep):
             "move_rule": move_rule,
             "min_layouts": str(rules.min_layouts),
             "pod_guide": run.input.product_profile.guide("pod"),
+            "avoid_orders": "",
         }
+
+    async def generate_slot(
+        self, run: RunState, slot: str, feedback: str | None = None, on_option: OnOption | None = None
+    ) -> SlotState:
+        context = self.build_context(run, slot)
+        taken: list[list[str]] = []
+        possible = factorial(len(run.input.pod_names))
+
+        def make(index: int, angle: str):
+            attempts = 0
+
+            async def run_once() -> PodOption:
+                nonlocal attempts
+                attempts += 1
+                variables = {**context, "avoid_orders": avoid_orders_text(taken)}
+                content = await self.generate_option(run, slot, variables, with_feedback(angle, feedback), index)
+                order = [item.pod for item in content.items]
+                if order in taken and len(taken) < possible and attempts < GENERATE_ATTEMPTS:
+                    raise DuplicateOption("다른 안과 Pod 순서가 같습니다")
+                taken.append(order)
+                return content
+
+            return run_once
+
+        angles = [self.angles[i % len(self.angles)] for i in range(settings.num_options)]
+        jobs = [(option_label(angle, feedback), make(i, angle)) for i, angle in enumerate(angles)]
+        return await self.collect_options(run, slot, jobs, on_option)
 
     def check_output(self, run: RunState, slot: str, content: PodOption) -> None:
         if unknown := unknown_pods([item.pod for item in content.items], run.input.pod_names):
