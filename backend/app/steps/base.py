@@ -35,6 +35,10 @@ GENERATE_ATTEMPTS = 3
 RETRY_BACKOFF = 5  # 초. 두 번째 시도는 5초, 세 번째는 10초 뒤
 
 
+class DuplicateOption(ValueError):
+    """다른 안과 겹치는 안. 모델 오류가 아니므로 기다리지 않고 바로 다시 만든다."""
+
+
 def option_label(angle: str, feedback: str | None) -> str:
     """화면에 보이는 안 이름. 수정 요청이 있으면 함께 적는다."""
     return f"{angle} · 요청: {feedback}" if feedback else angle
@@ -131,11 +135,12 @@ class Step(ABC):
         for attempt in range(1, GENERATE_ATTEMPTS + 1):
             try:
                 return await make()
-            except Exception:
+            except Exception as e:
                 if attempt == GENERATE_ATTEMPTS:
                     raise
                 logger.warning("%s/%s 생성 실패, 다시 시도합니다", self.name, what, exc_info=True)
-                await asyncio.sleep(RETRY_BACKOFF * attempt)  # 할당량 초과(429)는 잠깐 기다려야 풀린다
+                if not isinstance(e, DuplicateOption):
+                    await asyncio.sleep(RETRY_BACKOFF * attempt)  # 할당량 초과(429)는 잠깐 기다려야 풀린다
         raise AssertionError("unreachable")
 
     async def generate(
