@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import type { RunState, TemplateSummary } from "../types";
+import { ErrorText } from "./ErrorMessage";
 
 interface Props {
   run: RunState;
@@ -127,7 +128,7 @@ export default function SaveTemplateDialog({ run, onClose, onSaved }: Props) {
           </span>
         </label>
 
-        {error && <p className="text-sm text-danger">{error}</p>}
+        {error && <div className="text-sm text-danger"><ErrorText message={error} /></div>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-lg border px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">
             취소

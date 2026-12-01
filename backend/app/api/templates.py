@@ -111,7 +111,7 @@ async def propose_profile(template_id: int, user: CurrentUser) -> ProfileVersion
         draft = await propose(current, items)
     except Exception as e:
         logger.exception("프로필 개선안 생성 실패")
-        raise HTTPException(502, str(e)) from e
+        raise HTTPException(502, f"AI가 개선안을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.\n{e}") from e
     return templates.add_proposal(
         template_id, draft.profile, user.id, note_text(draft), draft.addressed_feedback, template.profile_version
     )

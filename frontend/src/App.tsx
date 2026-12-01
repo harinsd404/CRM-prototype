@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, setUnauthorizedHandler } from "./api";
+import { api, onConnectionChange, setUnauthorizedHandler } from "./api";
 import ErrorMessage from "./components/ErrorMessage";
 import FeedbackPage from "./components/FeedbackPage";
 import FeedbackPanel from "./components/FeedbackPanel";
@@ -42,6 +42,14 @@ export default function App() {
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [autoStartRun, setAutoStartRun] = useState<string | null>(null); // 방금 만든 실행: ① 생성을 바로 시작
+  const [connected, setConnected] = useState(true);
+  useEffect(() => onConnectionChange(setConnected), []);
+  useEffect(() => {
+    if (connected) return;
+    const timer = window.setInterval(() => api.me().catch(() => null), 5000);
+    return () => window.clearInterval(timer);
+  }, [connected]);
+  const [failedRunId, setFailedRunId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; href: string } | null>(null);
   const showToast = useCallback((message: string, href: string) => setToast({ message, href }), []);
   useEffect(() => {
@@ -81,6 +89,7 @@ export default function App() {
       },
       (e: Error) => {
         writeRunId(null);
+        setFailedRunId(runId);
         setLoadError(e.message);
       },
     );
@@ -170,6 +179,11 @@ export default function App() {
             </button>
           </nav>
         </div>
+        {!connected && (
+          <p role="status" className="border-t bg-amber-50 px-6 py-2 text-center text-sm text-amber-900">
+            서버와 연결이 끊겼습니다. 다시 연결되면 이어서 진행됩니다.
+          </p>
+        )}
         {/* 실행 중에는 진행 단계도 위에 고정해 둔다 */}
         {run && (
           <div className="mx-auto flex max-w-6xl justify-center border-t px-6 py-3">
@@ -179,7 +193,13 @@ export default function App() {
       </header>
 
       <main className={`mx-auto max-w-6xl space-y-6 px-6 pt-8 ${run ? "pb-28" : "pb-8"}`}>
-        {loadError && <ErrorMessage message={loadError} onClose={() => setLoadError(null)} />}
+        {loadError && (
+          <ErrorMessage
+            message={loadError}
+            onClose={() => setLoadError(null)}
+            onRetry={failedRunId ? () => openRun(failedRunId) : undefined}
+          />
+        )}
 
         {!run ? (
           home.view === "list" ? (

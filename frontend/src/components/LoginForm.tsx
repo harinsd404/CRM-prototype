@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../api";
 import type { Me } from "../types";
+import { ErrorText } from "./ErrorMessage";
 
 const fieldClass = "mt-1 w-full rounded-lg border bg-white p-2.5 text-sm";
 
@@ -53,7 +54,7 @@ export default function LoginForm({ onLogin }: { onLogin: (me: Me) => void }) {
             className={fieldClass}
           />
         </label>
-        {error && <p className="text-sm text-danger">{error}</p>}
+        {error && <div className="text-sm text-danger"><ErrorText message={error} /></div>}
         <button
           disabled={busy}
           className="w-full rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover active:bg-primary-pressed disabled:opacity-40"

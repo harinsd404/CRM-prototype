@@ -5,6 +5,7 @@ import type { ProductProfile, ProfileVersion, Template, TemplateSummary } from "
 import { Spinner } from "./icons";
 import ProfileDiff from "./ProfileDiff";
 import ProfileEditor from "./ProfileEditor";
+import { ErrorText } from "./ErrorMessage";
 
 const STATUS_LABELS: Record<ProfileVersion["status"], string> = {
   active: "사용 중",
@@ -118,7 +119,7 @@ export default function TemplatesPage() {
     });
   };
 
-  if (error && !template) return <p className="text-sm text-danger">{error}</p>;
+  if (error && !template) return <div className="text-sm text-danger"><ErrorText message={error} /></div>;
 
   return (
     <section className="space-y-5 rounded-xl border bg-white p-6">
@@ -145,7 +146,7 @@ export default function TemplatesPage() {
       </div>
 
       {message && <p className="rounded-lg bg-success-soft px-4 py-2.5 text-sm text-success">{message}</p>}
-      {error && <p className="text-sm text-danger">{error}</p>}
+      {error && <div className="text-sm text-danger"><ErrorText message={error} /></div>}
       {!template || !draft || !active ? (
         <div className="flex justify-center py-10">
           <Spinner className="h-5 w-5 text-gray-400" />

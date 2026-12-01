@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { RunInput, RunSummary } from "../types";
 import { Spinner } from "./icons";
+import { ErrorText } from "./ErrorMessage";
 
 interface Props {
   onOpen: (runId: string) => void; // 이어서 만들기
@@ -40,7 +41,7 @@ export default function RunList({ onOpen, onNew }: Props) {
         </button>
       </div>
 
-      {error && <p className="mt-4 text-sm text-danger">{error}</p>}
+      {error && <div className="mt-4 text-sm text-danger"><ErrorText message={error} /></div>}
       {runs === null && !error && (
         <div className="flex justify-center py-10">
           <Spinner className="h-5 w-5 text-gray-400" />

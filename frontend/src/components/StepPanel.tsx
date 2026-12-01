@@ -14,7 +14,7 @@ import {
   type StepName,
 } from "../types";
 import CopyEditBox from "./CopyEditBox";
-import ErrorMessage from "./ErrorMessage";
+import ErrorMessage, { ErrorText } from "./ErrorMessage";
 import { CheckIcon, PencilIcon, RefreshIcon, SparkleIcon, Spinner } from "./icons";
 import OptionCard from "./OptionCard";
 import PodEditBox from "./PodEditBox";
@@ -48,6 +48,7 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
   const state = run.steps[step];
   const [busy, setBusy] = useState<BusyKey>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState<(() => void) | null>(null);
   // 이미지 단계는 Pod 하나에 1~3분이 걸려서 Pod별로 차례로 요청한다. 끝난 Pod부터 바로 화면에 나온다.
   const [progress, setProgress] = useState<{
     pod: string;
@@ -121,14 +122,21 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
     onNotice?.(`${what} ${prev.kind === "revise" ? "수정" : "생성"}이 끝났습니다.`, `#step-${step}`);
   }, [run.job, step, onNotice]);
 
-  const runJob = async (key: BusyKey, action: () => Promise<RunState>, label?: string): Promise<boolean> => {
+  const runJob = async (
+    key: BusyKey,
+    action: () => Promise<RunState>,
+    label?: string,
+    again?: () => void,
+  ): Promise<boolean> => {
     setBusy(key);
     setError(null);
+    setRetry(null);
     try {
       apply(await action());
       return true;
     } catch (err) {
       setError(label ? `${label}: ${(err as Error).message}` : (err as Error).message);
+      setRetry(() => again ?? null);
       return false;
     } finally {
       setBusy(null);
@@ -138,7 +146,7 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
     while (queueRef.current.length > 0 && !stopped.current) {
       const [job, ...rest] = queueRef.current;
       setQueue(rest);
-      await runJob(job.key, job.action, job.label);
+      await runJob(job.key, job.action, job.label, () => schedule(job.slot, job.label, job.key, job.action));
     }
   };
   // 서버 작업 하나를 돌리고, 끝나면 그동안 쌓인 대기열을 이어서 보낸다
@@ -159,7 +167,7 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
       setQueue([...queueRef.current, { id: jobId.current, slot, label, key, action }]);
       return Promise.resolve(true);
     }
-    return exclusive(() => runJob(key, action));
+    return exclusive(() => runJob(key, action, undefined, () => schedule(slot, label, key, action)));
   };
   const call = (key: string, action: () => Promise<RunState>) => schedule(key, "", key, action);
   // 선택·'그대로 쓰기'는 서버가 최신 상태에 바로 반영하므로 생성 중에도 기다리지 않는다
@@ -187,8 +195,11 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
   const generateEachPod = (key: string, targets: string[]) =>
     exclusive(async () => {
       setError(null);
+      setRetry(null);
+      let failedAt = 0;
       try {
         for (const [i, pod] of targets.entries()) {
+          failedAt = i;
           setBusy(key);
           setProgress({ pod, done: i, total: targets.length });
           apply(await api.generate(run.id, step, pod, undefined, apply));
@@ -199,6 +210,7 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
         return true;
       } catch (err) {
         setError((err as Error).message);
+        setRetry(() => () => generateEachPod(key, targets.slice(failedAt)));
         return false;
       } finally {
         setProgress(null);
@@ -308,7 +320,16 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
           </button>
         </div>
       )}
-      {error && <ErrorMessage message={error} onClose={() => setError(null)} />}
+      {error && (
+        <ErrorMessage
+          message={error}
+          onClose={() => {
+            setError(null);
+            setRetry(null);
+          }}
+          onRetry={retry ?? undefined}
+        />
+      )}
       {/* 카피·Pod는 3안이 한 번에 나와 30~60초 동안 빈 화면이었다: 이미지처럼 만드는 중 카드를 보여 준다 */}
       {!multiSlot && busy === "all" && (
         <div className="mt-4 grid gap-4 md:grid-cols-3">
@@ -612,7 +633,9 @@ function SlotView({
           <p className="font-medium">{slot.failures.length}개 안을 만들지 못했습니다</p>
           <ul className="mt-1 list-disc pl-4">
             {slot.failures.map((failure) => (
-              <li key={failure}>{failure}</li>
+              <li key={failure}>
+                <ErrorText message={failure} />
+              </li>
             ))}
           </ul>
         </div>

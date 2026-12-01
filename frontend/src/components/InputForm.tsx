@@ -19,6 +19,7 @@ import ProductImagesField, { type VisiblePhoto } from "./ProductImagesField";
 import ProfileField from "./ProfileField";
 import ProductPageImport from "./ProductPageImport";
 import ProfileGenerator, { MAX_PROFILE_IMAGES } from "./ProfileGenerator";
+import { ErrorText } from "./ErrorMessage";
 
 interface Props {
   initial: RunInput | null; // 다시 시작하기·다른 페르소나로: 그 실행의 입력을 채워 둔다
@@ -437,7 +438,7 @@ export default function InputForm({ initial, onCreated }: Props) {
         />
       )}
 
-      {error && <p className="text-sm text-danger">{error}</p>}
+      {error && <div className="text-sm text-danger"><ErrorText message={error} /></div>}
       <div className="flex items-center gap-3">
         <button
           disabled={busy}

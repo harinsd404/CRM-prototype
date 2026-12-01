@@ -2,6 +2,7 @@ import { useEffect, useState, type ChangeEvent } from "react";
 import { api, withBase } from "../api";
 import { MAX_EXTRA_PRODUCT_IMAGES, type ImageCheck, type ProductImage, type ProductProfile, type RunInput } from "../types";
 import { Spinner } from "./icons";
+import { ErrorText } from "./ErrorMessage";
 
 type Choices = NonNullable<RunInput["product_images"]>;
 
@@ -243,7 +244,7 @@ export default function ProductImagesField({
           ))}
         </ul>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <div className="text-xs text-danger"><ErrorText message={error} /></div>}
     </fieldset>
   );
 }

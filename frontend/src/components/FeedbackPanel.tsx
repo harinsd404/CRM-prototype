@@ -3,6 +3,7 @@ import { api } from "../api";
 import { FEEDBACK_STEP_LABELS, type Feedback, type FeedbackStep, type RunState } from "../types";
 import FeedbackItem from "./FeedbackItem";
 import { MessageIcon } from "./icons";
+import { ErrorText } from "./ErrorMessage";
 
 const fieldClass = "mt-1 w-full rounded-lg border bg-white p-2.5 text-sm";
 
@@ -149,7 +150,7 @@ export default function FeedbackPanel({ run }: { run: RunState }) {
               placeholder="예: 카메라 Pod 이미지에서 손 모양이 어색함 / 헤드카피가 모두 비슷한 구조"
               className={fieldClass}
             />
-            {error && <p className="text-sm text-danger">{error}</p>}
+            {error && <div className="text-sm text-danger"><ErrorText message={error} /></div>}
             <button
               disabled={busy || !content.trim()}
               className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover active:bg-primary-pressed disabled:opacity-40"

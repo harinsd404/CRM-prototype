@@ -11,6 +11,7 @@ import {
 } from "../types";
 import FeedbackItem from "./FeedbackItem";
 import { Spinner } from "./icons";
+import { ErrorText } from "./ErrorMessage";
 
 const selectClass = "rounded-lg border bg-white p-2 text-sm";
 
@@ -99,7 +100,7 @@ export default function FeedbackPage({ onOpenRun }: { onOpenRun: (runId: string)
         </select>
       </div>
 
-      {error && <p className="mt-4 text-sm text-danger">{error}</p>}
+      {error && <div className="mt-4 text-sm text-danger"><ErrorText message={error} /></div>}
       {items === null && !error && (
         <div className="flex justify-center py-10">
           <Spinner className="h-5 w-5 text-gray-400" />

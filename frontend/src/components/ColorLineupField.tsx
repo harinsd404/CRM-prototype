@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type MouseEvent } from "react";
 import type { VisiblePhoto } from "./ProductImagesField";
+import { ErrorText } from "./ErrorMessage";
 
 /** 컬러 하나: 이름(카피·연출안에 쓰는 한국어)과 선택으로 헥스 코드(이미지 생성 때 기준 톤). */
 interface ColorRow {
@@ -581,7 +582,7 @@ function PhotoColorPicker({
           </label>
         </div>
 
-        {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+        {error && <div className="mt-2 text-xs text-danger"><ErrorText message={error} /></div>}
         <canvas
           ref={canvasRef}
           onMouseMove={(e) => current && setHover(colorAt(e))}

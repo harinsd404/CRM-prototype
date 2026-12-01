@@ -212,7 +212,7 @@ async def generate_step(
             generated = await step.generate(run, slots, feedback)
         except Exception as e:
             logger.exception("%s 단계 생성 실패", step_name)
-            raise JobFailed(f"'{step_name}' 생성에 실패했습니다: {e}") from e
+            raise JobFailed(f"'{step_name}' 생성에 실패했습니다. 다시 생성해 주세요.\n{e}") from e
 
         def apply(fresh: RunState) -> None:
             state = fresh.steps[step_name]
@@ -294,7 +294,7 @@ def _start_job(
             error = str(e.detail)
         except Exception as e:
             logger.exception("작업 실패: %s/%s", step_name, slot)
-            error = f"작업에 실패했습니다: {e}"
+            error = f"작업에 실패했습니다. 다시 시도해 주세요.\n{e}"
         finally:
             def end(fresh: RunState) -> None:
                 if fresh.job and fresh.job.id == job.id:
@@ -404,7 +404,7 @@ def _start_image_job(step: Step, run: RunState, slots: list[str], feedback: str 
             store.mutate_run(run.id, restore)
             if isinstance(e, asyncio.CancelledError):
                 raise
-            raise JobFailed(f"'image' 생성에 실패했습니다: {e}") from e
+            raise JobFailed(f"이미지 생성에 실패했습니다. 다시 생성해 주세요.\n{e}") from e
 
         # 안은 끝나는 대로 이미 붙었다 (collect_options가 돌려주는 순서와 같다). 남은 표시만 정리한다
         def finish(fresh: RunState) -> None:
@@ -436,7 +436,7 @@ def select_option(run_id: str, step_name: str, body: SelectRequest, user: Curren
             try:
                 edited = step.make_edited_option(run, body.slot, slot.options[body.index].angle, body.edited)
             except ValidationError as e:
-                raise HTTPException(422, f"수정 내용 형식이 맞지 않습니다: {e}") from e
+                raise HTTPException(422, f"수정 내용 형식이 맞지 않습니다.\n{e}") from e
             except ValueError as e:  # 입력에 없는 Pod 이름 등
                 raise HTTPException(422, str(e)) from e
 
@@ -476,7 +476,7 @@ async def revise_option(run_id: str, step_name: str, body: ReviseRequest, user: 
                 revised = await step.revise_option(run, body.slot, ImageOption.model_validate(base.content), request)
             except Exception as e:
                 logger.exception("%s 수정 요청 실패", step_name)
-                raise JobFailed(f"수정 요청 처리에 실패했습니다: {e}") from e
+                raise JobFailed(f"수정 요청을 처리하지 못했습니다. 다시 시도해 주세요.\n{e}") from e
             option = step.make_option(run, body.slot, f"{body.index + 1}번 수정 · {request}", revised)
 
             def add(fresh: RunState) -> None:
@@ -507,7 +507,7 @@ async def revise_option(run_id: str, step_name: str, body: ReviseRequest, user: 
             revised = await step.revise_pods(run, copy, body.pods, request)
         except Exception as e:
             logger.exception("%s 수정 요청 실패", step_name)
-            raise JobFailed(f"수정 요청 처리에 실패했습니다: {e}") from e
+            raise JobFailed(f"수정 요청을 처리하지 못했습니다. 다시 시도해 주세요.\n{e}") from e
         edited = step.make_option(run, body.slot, base.angle, revised)
 
         def apply(fresh: RunState) -> None:
@@ -660,7 +660,7 @@ def _apply_page_edit(run: RunState, edit: PageEdit) -> None:
         try:
             slot.edited = STEPS[step_name].make_edited_option(run, MAIN_SLOT, current.angle, change(current.content))
         except ValidationError as e:
-            raise HTTPException(422, f"수정 내용 형식이 맞지 않습니다: {e}") from e
+            raise HTTPException(422, f"수정 내용 형식이 맞지 않습니다.\n{e}") from e
         except ValueError as e:  # 입력에 없는 Pod 이름 등
             raise HTTPException(422, str(e)) from e
         _apply_change(run, step_name, before)

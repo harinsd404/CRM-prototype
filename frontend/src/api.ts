@@ -35,18 +35,49 @@ export function setUnauthorizedHandler(handler: () => void) {
   onUnauthorized = handler;
 }
 
+let connected = true;
+const connectionListeners = new Set<(connected: boolean) => void>();
+function setConnected(next: boolean) {
+  if (next === connected) return;
+  connected = next;
+  connectionListeners.forEach((listener) => listener(next));
+}
+export function onConnectionChange(listener: (connected: boolean) => void) {
+  connectionListeners.add(listener);
+  return () => {
+    connectionListeners.delete(listener);
+  };
+}
+
+function friendlyError(status: number, detail: string | null, path: string): string {
+  if (status === 401 && !path.startsWith("/auth/")) return "로그인이 풀렸습니다. 다시 로그인해 주세요.";
+  if (status === 422) return detail?.match(/[가-힣]/) ? detail : `입력 형식이 맞지 않습니다.${detail ? `\n${detail}` : ""}`;
+  if (status === 429) return detail ?? "요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요.";
+  if (status === 502 || status === 503 || status === 504)
+    return `AI 서버가 바쁘거나 응답이 늦습니다. 잠시 뒤 다시 시도해 주세요.${detail ? `\n${detail}` : ""}`;
+  if (status >= 500) return `서버에서 오류가 났습니다. 잠시 뒤 다시 시도해 주세요.${detail ? `\n${detail}` : ""}`;
+  return detail ?? `요청을 처리하지 못했습니다. (${status})`;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}/api${path}`, {
-    headers: { "Content-Type": "application/json" },
-    ...init,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api${path}`, {
+      headers: { "Content-Type": "application/json" },
+      ...init,
+    });
+  } catch (err) {
+    setConnected(false);
+    throw new Error(`서버에 연결할 수 없습니다. 인터넷 연결이나 서버 상태를 확인해 주세요.\n${(err as Error).message}`);
+  }
+  setConnected(res.status !== 502 && res.status !== 503 && res.status !== 504);
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith("/auth/")) onUnauthorized();
     const body = await res.json().catch(() => null);
     const detail = body?.detail;
     // FastAPI 입력 검증 오류(422)는 detail이 배열이다
     const message = Array.isArray(detail) ? detail.map((d) => d.msg).join(", ") : detail;
-    throw new Error(typeof message === "string" ? message : `${res.status} ${res.statusText}`);
+    throw new Error(friendlyError(res.status, typeof message === "string" ? message : null, path));
   }
   return res.json();
 }

@@ -29,7 +29,7 @@ def failure_reason(error: BaseException) -> str:
         return "모델 사용량 초과(429) — 잠시 뒤 다시 생성"
     if "이미지가 생성되지 않았습니다" in text:
         return f"{text[:150]} (안전 필터나 연출 문제일 수 있음)"
-    return text[:200] or type(error).__name__
+    return f"모델이 안을 만들지 못했습니다\n{text[:200] or type(error).__name__}"
 
 GENERATE_ATTEMPTS = 3
 RETRY_BACKOFF = 5  # 초. 두 번째 시도는 5초, 세 번째는 10초 뒤
