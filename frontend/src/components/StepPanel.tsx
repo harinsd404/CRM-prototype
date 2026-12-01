@@ -4,6 +4,7 @@ import { useElapsed, useLeaveGuard, useRunPolling } from "../hooks";
 import {
   STEP_LABELS,
   STEP_ORDER,
+  stageLabel,
   isStepComplete,
   selectedPodOrder,
   type CopyContent,
@@ -424,7 +425,7 @@ function StepGuide({
         : "선택을 마쳤습니다. 아래에서 직접 고치거나 AI에게 수정을 요청해도 뒤 단계 결과는 그대로 남습니다.";
     next = nextStep
       ? { href: `#step-${nextStep}`, label: `${STEP_LABELS[nextStep]}로 이동` }
-      : { href: "#step-render", label: "④ 시안 조립으로 이동" };
+      : { href: "#step-render", label: `${stageLabel("render")}으로 이동` };
   }
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500">

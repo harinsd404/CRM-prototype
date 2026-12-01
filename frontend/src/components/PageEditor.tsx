@@ -278,7 +278,7 @@ export default function PageEditor({
     if (cropPod === pod) setCropPod(null);
   };
   const discardAll = () => {
-    if (!window.confirm(`확정하지 않은 수정 ${changeCount}건을 모두 버릴까요?`)) return;
+    if (!window.confirm(`적용하지 않은 수정 ${changeCount}건을 모두 버릴까요?`)) return;
     clearEdits();
     onReloadFrame();
   };
@@ -308,8 +308,8 @@ export default function PageEditor({
       <div className="sticky top-0 z-[5] space-y-2 rounded-lg border bg-white p-3 shadow-sm">
         <p className="text-xs text-gray-600">
           {dirty
-            ? `확정하지 않은 수정 ${changeCount}건${previewing ? " · 미리보기 조립 중…" : " · 왼쪽은 확정 전 미리보기입니다"}`
-            : "고친 내용은 확정하기 전까지 저장되지 않습니다."}
+            ? `적용하지 않은 수정 ${changeCount}건${previewing ? " · 미리보기 조립 중…" : " · 왼쪽은 적용 전 미리보기입니다"}`
+            : "고친 내용은 적용하기 전까지 저장되지 않습니다."}
         </p>
         <div className="flex gap-2">
           <button
@@ -326,14 +326,14 @@ export default function PageEditor({
             disabled={!dirty || saving}
             className="flex-1 rounded-lg border bg-white px-3 py-2 text-sm hover:bg-gray-100 disabled:opacity-40"
           >
-            기존 디자인 유지
+            수정 버리기
           </button>
           <button
             onClick={confirm}
             disabled={!dirty || disabled || previewing || error != null}
             className="flex-1 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:bg-primary-hover active:bg-primary-pressed disabled:opacity-40"
           >
-            {saving ? "저장 중…" : "확정"}
+            {saving ? "적용 중…" : "적용"}
           </button>
         </div>
       </div>

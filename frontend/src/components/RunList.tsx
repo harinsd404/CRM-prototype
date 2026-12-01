@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { RunInput, RunSummary } from "../types";
+import { STAGE_NAMES, type RunInput, type RunSummary } from "../types";
 import { Spinner } from "./icons";
 import { ErrorText } from "./ErrorMessage";
 
@@ -9,7 +9,7 @@ interface Props {
   onNew: (input: RunInput | null) => void; // 새로 만들기 (input을 주면 그 입력을 채워 둔다)
 }
 
-const STAGES = ["Pod 순서", "카피", "이미지", "시안 조립"];
+const STAGES = Object.values(STAGE_NAMES);
 
 function progress(run: RunSummary) {
   const done = run.completed_steps.length + (run.has_html ? 1 : 0);
@@ -83,7 +83,7 @@ export default function RunList({ onOpen, onNew }: Props) {
                     title="제품 정보·Pod 스펙·사진은 그대로 두고 페르소나만 새로 적습니다"
                     className="text-gray-500 hover:text-gray-900"
                   >
-                    다른 페르소나로
+                    이 입력으로 새로 만들기
                   </button>
                 </div>
               </li>

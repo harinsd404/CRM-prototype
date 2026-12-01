@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { STEP_ORDER, isStepComplete, type PodName, type RunState } from "../types";
+import { STEP_ORDER, isStepComplete, stageLabel, type PodName, type RunState } from "../types";
 import ErrorMessage from "./ErrorMessage";
 import PageEditor from "./PageEditor";
 
@@ -71,7 +71,7 @@ export default function HtmlPreview({ run, onChange }: Props) {
   }, [editorOpen]);
 
   const toggleEditing = () => {
-    if (editing && draft.dirty && !window.confirm("확정하지 않은 수정을 버리고 기존 디자인을 유지할까요?")) return;
+    if (editing && draft.dirty && !window.confirm("적용하지 않은 수정을 버리고 닫을까요?")) return;
     setEditing(!editing);
     setDraft({ html: null, dirty: false });
   };
@@ -158,7 +158,7 @@ export default function HtmlPreview({ run, onChange }: Props) {
   return (
     <section ref={sectionRef} id="step-render" className={`scroll-mt-28 rounded-xl border bg-white p-6 ${ready ? "" : "opacity-50"}`}>
       <div className="flex items-center justify-between">
-        <h2 className="font-semibold text-ink">④ 최종 CRM 시안</h2>
+        <h2 className="font-semibold text-ink">{stageLabel("render")}</h2>
         <div className="flex items-center gap-3">
           {viewLinks}
           {run.html && (

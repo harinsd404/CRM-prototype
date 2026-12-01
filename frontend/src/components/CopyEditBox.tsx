@@ -69,7 +69,7 @@ export default function CopyEditBox({ content, disabled, onSave }: Props) {
           disabled={disabled || !changed}
           className="rounded-lg bg-primary hover:bg-primary-hover active:bg-primary-pressed px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
         >
-          수정 저장
+          적용
         </button>
         <button onClick={close} className="rounded-lg border bg-white px-4 py-2 text-sm hover:bg-gray-100">
           닫기

@@ -1,11 +1,11 @@
-import { STEP_ORDER, isStepComplete, type RunState } from "../types";
+import { STAGE_NAMES, STEP_ORDER, isStepComplete, type RunState } from "../types";
 import { CheckIcon, Spinner } from "./icons";
 
 const ITEMS = [
-  { id: "step-pod", label: "Pod 순서" },
-  { id: "step-copy", label: "카피" },
-  { id: "step-image", label: "이미지" },
-  { id: "step-render", label: "시안 조립" },
+  { id: "step-pod", label: STAGE_NAMES.pod },
+  { id: "step-copy", label: STAGE_NAMES.copy },
+  { id: "step-image", label: STAGE_NAMES.image },
+  { id: "step-render", label: STAGE_NAMES.render },
 ];
 
 /** 상단 진행 표시: 끝난 단계는 ✓, 지금 할 단계는 파랗게. 누르면 그 단계로 이동한다. */

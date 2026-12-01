@@ -460,7 +460,7 @@ export default function InputForm({ initial, onCreated }: Props) {
         <p className="text-xs text-gray-500">
           {missing.length > 0
             ? `아직 필요한 것: ${missing.map((m) => m.label).join(", ")}`
-            : "시작하면 ① Pod 순서를 바로 만들고, ② 카피 → ③ 이미지 → ④ 시안 조립 순서로 진행합니다."}
+            : "시작하면 ① Pod 순서·레이아웃을 바로 만들고, ② 카피 → ③ 이미지 → ④ 최종 시안 순서로 진행합니다."}
         </p>
       </div>
     </form>

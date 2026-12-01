@@ -4,10 +4,15 @@ export type StepName = "pod" | "copy" | "image";
 
 export const STEP_ORDER: StepName[] = ["pod", "copy", "image"];
 
+export const STAGE_NAMES = { pod: "Pod 순서·레이아웃", copy: "카피", image: "이미지", render: "최종 시안" } as const;
+export type Stage = keyof typeof STAGE_NAMES;
+const STAGE_NUMBERS: Record<Stage, string> = { pod: "①", copy: "②", image: "③", render: "④" };
+export const stageLabel = (stage: Stage) => `${STAGE_NUMBERS[stage]} ${STAGE_NAMES[stage]}`;
+
 export const STEP_LABELS: Record<StepName, string> = {
-  pod: "① Pod 순서 · 레이아웃",
-  copy: "② 카피",
-  image: "③ 이미지",
+  pod: stageLabel("pod"),
+  copy: stageLabel("copy"),
+  image: stageLabel("image"),
 };
 
 // POD·카피 단계의 슬롯. 이미지 단계는 Pod 이름이 슬롯이다.
@@ -376,10 +381,10 @@ export type FeedbackSource = "manual" | "regenerate" | "revise";
 export type FeedbackStatus = "open" | "applied" | "dismissed";
 
 export const FEEDBACK_STEP_LABELS: Record<FeedbackStep, string> = {
-  pod: "① Pod 순서",
-  copy: "② 카피",
-  image: "③ 이미지",
-  result: "④ 최종 시안",
+  pod: stageLabel("pod"),
+  copy: stageLabel("copy"),
+  image: stageLabel("image"),
+  result: stageLabel("render"),
 };
 export const FEEDBACK_SOURCE_LABELS: Record<FeedbackSource, string> = {
   manual: "직접 남김",

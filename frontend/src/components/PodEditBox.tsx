@@ -127,7 +127,7 @@ export default function PodEditBox({ content, disabled, onSave }: Props) {
           disabled={disabled || !changed}
           className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover active:bg-primary-pressed disabled:opacity-40"
         >
-          수정 저장
+          적용
         </button>
         <button onClick={close} className="rounded-lg border bg-white px-4 py-2 text-sm hover:bg-gray-100">
           닫기

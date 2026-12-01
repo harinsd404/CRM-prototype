@@ -247,8 +247,8 @@ export default function App() {
             <footer className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-5">
               <p className="text-sm text-gray-500">
                 {run.html
-                  ? "완성된 시안을 HTML·이미지·폰트·html_input.json 묶음(ZIP)으로 저장합니다."
-                  : "④에서 시안을 조립하면 저장할 수 있습니다. 진행 상황은 자동으로 저장됩니다."}
+                  ? "완성된 시안을 HTML·이미지·폰트·html_input.json 묶음(ZIP)으로 내려받습니다."
+                  : "④에서 시안을 조립하면 내려받을 수 있습니다. 진행 상황은 자동으로 저장됩니다."}
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 {notice && <span className="text-sm text-success">{notice}</span>}
@@ -266,7 +266,7 @@ export default function App() {
                   onClick={reset}
                   className="rounded-lg border bg-white px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
                 >
-                  다시 시작하기
+                  이 입력으로 새로 만들기
                 </button>
                 {run.html ? (
                   <a
@@ -274,14 +274,14 @@ export default function App() {
                     download
                     className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover active:bg-primary-pressed"
                   >
-                    저장하기
+                    ZIP 내려받기
                   </a>
                 ) : (
                   <button
                     disabled
                     className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white opacity-40"
                   >
-                    저장하기
+                    ZIP 내려받기
                   </button>
                 )}
               </div>
