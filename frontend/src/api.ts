@@ -137,6 +137,9 @@ export const api = {
 
   getRun: (runId: string) => request<RunState>(`/runs/${runId}`),
 
+  updateRun: (runId: string, body: { name?: string | null; archived?: boolean }) =>
+    request<RunState>(`/runs/${runId}`, { method: "PATCH", body: JSON.stringify(body) }),
+
   // 제품 템플릿 (모두가 함께 쓴다)
   listTemplates: () => request<TemplateSummary[]>("/templates"),
   getTemplate: (id: number) => request<Template>(`/templates/${id}`),
