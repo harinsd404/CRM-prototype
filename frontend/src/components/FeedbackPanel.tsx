@@ -99,7 +99,7 @@ export default function FeedbackPanel({ run }: { run: RunState }) {
         <section
           role="dialog"
           aria-label="피드백"
-          className="fixed bottom-24 right-6 z-40 max-h-[calc(100vh-8rem)] w-[min(440px,calc(100vw-3rem))] overflow-y-auto rounded-xl border bg-white p-5 shadow-2xl"
+          className="fixed bottom-24 right-6 z-40 max-h-[calc(100vh-8rem)] w-[min(440px,calc(100vw-3rem))] overflow-y-auto overscroll-contain rounded-xl border bg-white p-5 shadow-2xl"
         >
           <div className="flex items-center justify-between">
             <h2 className="font-semibold">피드백</h2>

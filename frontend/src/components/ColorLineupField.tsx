@@ -537,7 +537,7 @@ function PhotoColorPicker({
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[8vh]" onClick={onClose}>
       <div
-        className="max-h-[86vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl"
+        className="max-h-[86vh] w-full max-w-3xl overflow-y-auto overscroll-contain rounded-xl bg-white p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
