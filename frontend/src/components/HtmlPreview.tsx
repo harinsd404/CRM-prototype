@@ -5,7 +5,7 @@ import ErrorMessage from "./ErrorMessage";
 import PageEditor from "./PageEditor";
 
 const PAGE_WIDTH = 1440; // 시안 템플릿의 고정 폭
-const FRAME_HEIGHT = 900; // 화면에 보이는 미리보기 높이 (수정 중에는 창 높이를 다 쓴다). 시안은 iframe 안에서 세로로 스크롤한다
+const FRAME_HEIGHT = 900;
 
 interface Props {
   run: RunState;
@@ -41,7 +41,14 @@ export default function HtmlPreview({ run, onChange }: Props) {
     return () => observer.disconnect();
   }, [run.html, editing]);
   const scale = fit ? Math.min(1, box.width / PAGE_WIDTH) : 1;
-  const frameHeight = editing ? Math.max(200, box.height) : FRAME_HEIGHT;
+  const [contentHeight, setContentHeight] = useState<number | null>(null);
+  const contentObserver = useRef<ResizeObserver | null>(null);
+  useEffect(() => () => contentObserver.current?.disconnect(), []);
+  const frameHeight = editing
+    ? Math.max(200, box.height)
+    : contentHeight != null
+      ? contentHeight * scale
+      : FRAME_HEIGHT;
 
   // 편집 화면은 단계가 모두 골라져 있고 조립된 시안이 있을 때만 보인다
   const editorOpen = editing && ready && run.html != null;
@@ -89,6 +96,14 @@ export default function HtmlPreview({ run, onChange }: Props) {
       if (frameScroll.current != null) win.scrollTo({ top: frameScroll.current });
       else scrollToPod(focus);
       win.addEventListener("scroll", () => (frameScroll.current = win.scrollY));
+      const body = win.document.body;
+      contentObserver.current?.disconnect();
+      if (body) {
+        const measure = () => setContentHeight(Math.ceil(body.scrollHeight));
+        measure();
+        contentObserver.current = new ResizeObserver(measure);
+        contentObserver.current.observe(body);
+      }
     }
     setFrameVersion((v) => v + 1);
   };
@@ -189,7 +204,7 @@ export default function HtmlPreview({ run, onChange }: Props) {
           </div>
           <div className="flex min-h-0 flex-1 gap-4 p-4">
             {preview}
-            <div className="w-[400px] shrink-0 overflow-y-auto rounded-lg bg-gray-50">
+            <div className="w-[400px] shrink-0 overflow-y-auto overscroll-contain rounded-lg bg-gray-50">
               <div className="p-3">
                 <PageEditor
                   run={run}
