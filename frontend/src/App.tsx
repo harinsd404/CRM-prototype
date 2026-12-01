@@ -5,6 +5,7 @@ import FeedbackPage from "./components/FeedbackPage";
 import FeedbackPanel from "./components/FeedbackPanel";
 import Glossary from "./components/Glossary";
 import { ConfirmHost } from "./components/ConfirmDialog";
+import { UndoToastHost } from "./components/UndoToast";
 import HtmlPreview from "./components/HtmlPreview";
 import InputForm from "./components/InputForm";
 import LoginForm from "./components/LoginForm";
@@ -148,6 +149,7 @@ export default function App() {
   return (
     <div className="min-h-screen">
       <ConfirmHost />
+      <UndoToastHost />
       <header className="sticky top-0 z-10 border-b bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-2.5 text-sm">
           <button onClick={() => goHome({ view: "list" })} className="font-semibold text-ink">
