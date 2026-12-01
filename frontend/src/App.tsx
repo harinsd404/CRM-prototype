@@ -13,6 +13,7 @@ import TemplatesPage from "./components/TemplatesPage";
 import { ColorChips } from "./components/ColorLineupField";
 import Stepper from "./components/Stepper";
 import { Spinner } from "./components/icons";
+import { confirmLeave } from "./hooks";
 import { STEP_ORDER, isStepComplete, type Me, type RunInput, type RunState } from "./types";
 
 // 새로고침해도 이어서 작업할 수 있게 run id를 URL(?run=)에 둔다.
@@ -94,6 +95,11 @@ export default function App() {
   };
 
   const goHome = (next: Home) => {
+    if (!confirmLeave()) return;
+    leaveTo(next);
+  };
+
+  const leaveTo = (next: Home) => {
     writeRunId(null);
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
     scrollToTop();
@@ -105,13 +111,14 @@ export default function App() {
 
   // 진행 상황은 서버에 남아 있어서 내 작업 목록에서 언제든 이어서 만들 수 있다
   const reset = () => {
-    if (run && !window.confirm("입력 화면으로 돌아갑니다. 지금 입력값은 그대로 채워 둡니다. 계속할까요?")) return;
-    goHome({ view: "new", input: run?.input ?? null });
+    if (!confirmLeave(run ? "입력 화면으로 돌아갑니다. 지금 입력값은 그대로 채워 둡니다. 계속할까요?" : undefined)) return;
+    leaveTo({ view: "new", input: run?.input ?? null });
   };
 
   const logout = async () => {
+    if (!confirmLeave()) return;
     await api.logout().catch(() => null);
-    goHome({ view: "list" });
+    leaveTo({ view: "list" });
     setMe(null);
   };
 

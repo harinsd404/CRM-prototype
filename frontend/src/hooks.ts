@@ -47,3 +47,22 @@ export function useElapsed(key: string | null) {
   }, [key]);
   return Math.max(0, Math.floor((now - start) / 1000));
 }
+
+const leaveGuards = new Set<{ current: string | null }>();
+
+export function useLeaveGuard(message: string | null) {
+  const ref = useRef(message);
+  ref.current = message;
+  useEffect(() => {
+    leaveGuards.add(ref);
+    return () => {
+      leaveGuards.delete(ref);
+    };
+  }, []);
+  useLeaveWarning(message !== null);
+}
+
+export function confirmLeave(fallback?: string) {
+  const message = [...leaveGuards].map((guard) => guard.current).find(Boolean) ?? fallback;
+  return !message || window.confirm(message);
+}

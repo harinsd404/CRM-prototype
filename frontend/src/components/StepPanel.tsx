@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { useElapsed, useLeaveWarning, useRunPolling } from "../hooks";
+import { useElapsed, useLeaveGuard, useRunPolling } from "../hooks";
 import {
   STEP_LABELS,
   STEP_ORDER,
@@ -64,7 +64,11 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
   const stopped = useRef(false);
   const [stopping, setStopping] = useState(false);
   const jobId = useRef(0);
-  useLeaveWarning(busy !== null || queue.length > 0);
+  useLeaveGuard(
+    busy !== null || queue.length > 0
+      ? "생성 중입니다. 다른 화면으로 가면 이 화면이 이어서 보내던 요청(남은 Pod 생성, 대기 중인 요청)이 멈춥니다. 이동할까요?"
+      : null,
+  );
   // 화면이 모르는 서버 작업 (새로고침하거나 다른 탭에서 시작한 생성). 끝날 때까지 다시 읽고 버튼을 잠근다
   const serverJob = run.job && !run.job.error && run.job.step === step && busy === null ? run.job : null;
   // 이미지는 한 장씩 끝나는 대로 서버에 저장되므로, 생성 중에는 실행을 다시 읽어 끝난 이미지부터 보여준다

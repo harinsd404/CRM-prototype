@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../api";
+import { useLeaveGuard } from "../hooks";
 import {
   MAX_EXTRA_PRODUCT_IMAGES,
   type Mood,
@@ -42,6 +43,27 @@ const EMPTY: Fields = {
   profile_version: null,
 };
 
+const DRAFT_KEY = "crm-input-draft";
+type Draft = { fields: Fields; rows: TemplatePod[]; profileSource: string; savedAt: number };
+
+function readDraft(): Draft | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    return raw ? (JSON.parse(raw) as Draft) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(draft: Draft | null) {
+  try {
+    if (draft) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    else localStorage.removeItem(DRAFT_KEY);
+  } catch {
+    return;
+  }
+}
+
 const toRows = (template: Template): TemplatePod[] => template.pods.map((pod) => ({ ...pod }));
 
 type Baseline = { images: Record<string, string | null>; extras: string[]; label: string };
@@ -67,6 +89,34 @@ export default function InputForm({ initial, onCreated }: Props) {
   const [profileWarnings, setProfileWarnings] = useState<string[]>([]); // AI가 사진을 보고 남긴 경고
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState(() => (initial ? null : readDraft()));
+  const startValue = useRef(JSON.stringify({ fields, rows }));
+  const dirty = JSON.stringify({ fields, rows }) !== startValue.current;
+
+  useEffect(() => {
+    if (dirty && !draft) writeDraft({ fields, rows, profileSource, savedAt: Date.now() });
+  }, [dirty, draft, fields, rows, profileSource]);
+  useLeaveGuard(dirty && draft ? "입력한 내용이 저장되지 않았습니다. 이동할까요?" : null);
+
+  const restoreDraft = async () => {
+    if (!draft) return;
+    setFields({ ...EMPTY, ...draft.fields });
+    setRows(draft.rows);
+    setProfileSource(draft.profileSource);
+    setDraft(null);
+    if (draft.fields.template_id == null) return;
+    try {
+      const loaded = await api.getTemplate(draft.fields.template_id);
+      setTemplate(loaded);
+      setBaseline(templateBaseline(loaded, defaultProfile ?? (await api.defaultProfile())));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+  const discardDraft = () => {
+    writeDraft(null);
+    setDraft(null);
+  };
 
   useEffect(() => {
     api.listTemplates().then(setTemplates, (e: Error) => setError(e.message));
@@ -215,7 +265,10 @@ export default function InputForm({ initial, onCreated }: Props) {
     setError(null);
     try {
       const pods = usedPods.map(({ name, key, spec, visual }) => ({ name: name.trim(), key: key.trim(), spec, visual }));
-      onCreated(await api.createRun({ ...fields, pods }));
+      const created = await api.createRun({ ...fields, pods });
+      writeDraft(null);
+      startValue.current = JSON.stringify({ fields, rows });
+      onCreated(created);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -243,6 +296,28 @@ export default function InputForm({ initial, onCreated }: Props) {
           </select>
         </label>
       </div>
+      {draft && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p className="flex-1">
+            {new Date(draft.savedAt).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" })}에 임시 저장된 입력
+            {draft.fields.product_name ? ` (${draft.fields.product_name})` : ""}이 있습니다.
+          </p>
+          <button
+            type="button"
+            onClick={restoreDraft}
+            className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover"
+          >
+            불러오기
+          </button>
+          <button
+            type="button"
+            onClick={discardDraft}
+            className="rounded-lg border bg-white px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-100"
+          >
+            버리기
+          </button>
+        </div>
+      )}
       {!touched && (
         <p className="rounded-lg bg-primary-soft px-4 py-3 text-sm text-gray-700">
           새 제품은 아래 <b>삼성닷컴 제품 페이지로 시작하기</b>에 주소를 넣으면 제품명·컬러·Pod 스펙과 사진 후보가 채워집니다.
