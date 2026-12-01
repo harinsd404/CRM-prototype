@@ -342,6 +342,7 @@ export default function PageEditor({
           <button
             onClick={confirm}
             disabled={!canApply}
+            title="적용 (⌘S)"
             className="flex-1 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:bg-primary-hover active:bg-primary-pressed disabled:opacity-40"
           >
             {saving ? "적용 중…" : "적용"}

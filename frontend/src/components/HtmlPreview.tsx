@@ -72,6 +72,8 @@ export default function HtmlPreview({ run, onChange }: Props) {
   }, [editorOpen]);
 
   const applyRef = useRef<(() => Promise<boolean>) | null>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<() => void>(() => {});
   const toggleEditing = async () => {
     if (editing && draft.dirty) {
       const apply = applyRef.current;
@@ -89,6 +91,46 @@ export default function HtmlPreview({ run, onChange }: Props) {
     setEditing(!editing);
     setDraft({ html: null, dirty: false });
   };
+
+  toggleRef.current = toggleEditing;
+
+  useEffect(() => {
+    if (!editorOpen) return;
+    const opener = document.activeElement as HTMLElement | null;
+    editorRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      const editor = editorRef.current;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        toggleRef.current();
+      } else if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === "s" || e.key === "Enter")) {
+        e.preventDefault();
+        applyRef.current?.();
+      } else if (e.key === "Tab" && editor) {
+        const focusable = [
+          ...editor.querySelectorAll<HTMLElement>(
+            "button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], iframe",
+          ),
+        ];
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const inside = editor.contains(document.activeElement);
+        if (e.shiftKey && (!inside || document.activeElement === first || document.activeElement === editor)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (!inside || document.activeElement === last)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      opener?.focus();
+    };
+  }, [editorOpen]);
 
   // 미리보기를 그 Pod 섹션으로 옮긴다. scrollIntoView는 바깥 페이지까지 스크롤하므로 iframe 안의 창만 움직인다
   const scrollToPod = (pod: PodName | null) => {
@@ -201,7 +243,14 @@ export default function HtmlPreview({ run, onChange }: Props) {
 
       {/* 편집 화면: 창 전체를 덮는다 (앱 헤더·피드백 버튼 위) */}
       {editorOpen && (
-        <div role="dialog" aria-label="시안 수정" className="fixed inset-0 z-50 flex flex-col bg-gray-100">
+        <div
+          ref={editorRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="시안 수정"
+          tabIndex={-1}
+          className="fixed inset-0 z-50 flex flex-col bg-gray-100 outline-none"
+        >
           <div className="flex items-center justify-between gap-4 border-b bg-white px-5 py-2.5">
             <h2 className="shrink-0 font-semibold text-ink">④ 시안 수정</h2>
             {/* 사진 조정 툴바 자리 (PageEditor → FrameCrop). 미리보기 위에 겹치면 사진 위쪽 손잡이를 가려 잡을 수 없다 */}
@@ -212,7 +261,7 @@ export default function HtmlPreview({ run, onChange }: Props) {
                 onClick={toggleEditing}
                 className="rounded-lg border bg-white px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
               >
-                수정 닫기
+                수정 닫기 <span className="text-xs text-gray-400">Esc</span>
               </button>
             </div>
           </div>

@@ -284,9 +284,13 @@ export default function FrameCrop({ frame, frameVersion, toolbarHost, target, va
   // 카드의 버튼으로 켰으면 포커스가 바깥 페이지에 있으므로, Esc는 바깥에서도 받는다
   useEffect(() => {
     if (!target) return;
-    const key = (e: KeyboardEvent) => e.key === "Escape" && latest.current.onDone();
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopImmediatePropagation();
+      latest.current.onDone();
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
   }, [target]);
 
   if (!target || !toolbarHost) return null;
