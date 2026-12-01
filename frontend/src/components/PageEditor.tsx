@@ -36,6 +36,13 @@ interface Props {
 
 type Text = { headline: string; body: string };
 type Item = PodContent["items"][number];
+type Snapshot = {
+  items: Item[] | null;
+  texts: Record<PodName, Text>;
+  images: Record<PodName, number>;
+  adjusts: Record<string, ImageAdjust>;
+};
+const GROUP_MS = 1500;
 
 const PREVIEW_DELAY_MS = 400; // 카피를 치는 동안에는 미리보기 조립을 미룬다
 
@@ -71,6 +78,47 @@ export default function PageEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
+  const history = useRef<Snapshot[]>([]);
+  const lastGroup = useRef<{ key: string; at: number } | null>(null);
+  const [historySize, setHistorySize] = useState(0);
+
+  const remember = (group?: string) => {
+    const now = Date.now();
+    const last = lastGroup.current;
+    lastGroup.current = group ? { key: group, at: now } : null;
+    if (group && last?.key === group && now - last.at < GROUP_MS) return;
+    history.current.push({ items, texts, images, adjusts });
+    setHistorySize(history.current.length);
+  };
+  const resetHistory = () => {
+    history.current = [];
+    lastGroup.current = null;
+    setHistorySize(0);
+  };
+  const undo = () => {
+    const prev = history.current.pop();
+    if (!prev) return;
+    setItems(prev.items);
+    setTexts(prev.texts);
+    setImages(prev.images);
+    setAdjusts(prev.adjusts);
+    setCropPod(null);
+    lastGroup.current = null;
+    setHistorySize(history.current.length);
+  };
+  const undoRef = useRef(undo);
+  undoRef.current = undo;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.key.toLowerCase() !== "z") return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, [contenteditable=true]")) return;
+      e.preventDefault();
+      undoRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const plan = selectedOption(run, "pod");
   const copy = selectedOption(run, "copy");
@@ -147,6 +195,7 @@ export default function PageEditor({
   const viewCopy = selectedOption(view, "copy") ?? copy;
 
   const clearEdits = () => {
+    resetHistory();
     setItems(null);
     setTexts({});
     setImages({});
@@ -194,8 +243,44 @@ export default function PageEditor({
     document.getElementById(`edit-card-${pod}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
 
-  const setLayout = (index: number, layout: Layout) =>
+  const setLayout = (index: number, layout: Layout) => {
+    remember();
     setItems(currentItems.map((item, i) => (i === index ? { ...item, layout } : item)));
+  };
+  const moveItem = (from: number, to: number) => {
+    remember();
+    setItems(move(currentItems, from, to));
+  };
+  const setText = (pod: PodName, text: Text, field: keyof Text) => {
+    remember(`${pod}-${field}`);
+    setTexts((prev) => ({ ...prev, [pod]: text }));
+  };
+  const chooseImage = (pod: PodName, index: number) => {
+    remember();
+    setImages((prev) => ({ ...prev, [pod]: index }));
+  };
+
+  const podUrls = (pod: PodName) => (run.steps.image.slots[pod]?.options ?? []).map((o) => o.content.image_url);
+  const baseLayout = (pod: PodName) => baseItems.find((b) => b.pod === pod)?.layout;
+  const podEdited = (pod: PodName) =>
+    pod in changedTexts ||
+    pod in changedImages ||
+    podUrls(pod).some((url) => url in changedAdjusts) ||
+    currentItems.find((it) => it.pod === pod)?.layout !== baseLayout(pod);
+  const revertPod = (pod: PodName) => {
+    remember();
+    const urls = podUrls(pod);
+    setTexts(({ [pod]: _text, ...rest }) => rest);
+    setImages(({ [pod]: _image, ...rest }) => rest);
+    setAdjusts((prev) => Object.fromEntries(Object.entries(prev).filter(([url]) => !urls.includes(url))));
+    if (items) setItems(items.map((it) => (it.pod === pod ? { ...it, layout: baseLayout(pod) ?? it.layout } : it)));
+    if (cropPod === pod) setCropPod(null);
+  };
+  const discardAll = () => {
+    if (!window.confirm(`확정하지 않은 수정 ${changeCount}건을 모두 버릴까요?`)) return;
+    clearEdits();
+    onReloadFrame();
+  };
 
   // [Pod]로 시작하는 경고는 그 Pod 카드에, 나머지(순서·유형 분포 등)는 맨 위에 보여 준다
   const podWarnings = (pod: PodName) =>
@@ -212,7 +297,11 @@ export default function PageEditor({
         value={cropUrl ? adjustOf(cropUrl) : DEFAULT_ADJUST}
         disabled={disabled}
         onPick={pickImage}
-        onChange={(adjust) => cropUrl && setAdjusts((prev) => ({ ...prev, [cropUrl]: adjust }))}
+        onChange={(adjust) => {
+          if (!cropUrl) return;
+          remember(`adjust-${cropUrl}`);
+          setAdjusts((prev) => ({ ...prev, [cropUrl]: adjust }));
+        }}
         onDone={() => setCropPod(null)}
       />
       <div className="sticky top-0 z-[5] space-y-2 rounded-lg border bg-white p-3 shadow-sm">
@@ -223,11 +312,16 @@ export default function PageEditor({
         </p>
         <div className="flex gap-2">
           <button
-            onClick={() => {
-              clearEdits();
-              // 사진 조정만 했으면 미리보기 주소가 그대로라 다시 열리지 않아, 버린 확대·위치가 남는다
-              onReloadFrame();
-            }}
+            onClick={undo}
+            disabled={historySize === 0 || saving}
+            title="실행 취소 (⌘Z)"
+            aria-label="실행 취소"
+            className="rounded-lg border bg-white px-3 py-2 text-sm hover:bg-gray-100 disabled:opacity-40"
+          >
+            ↶
+          </button>
+          <button
+            onClick={discardAll}
             disabled={!dirty || saving}
             className="flex-1 rounded-lg border bg-white px-3 py-2 text-sm hover:bg-gray-100 disabled:opacity-40"
           >
@@ -277,11 +371,21 @@ export default function PageEditor({
               <span className="w-5 text-sm font-semibold text-gray-500">{i + 1}</span>
               <span className="text-sm font-semibold text-ink">{pod}</span>
               <span className="ml-auto flex gap-1">
+                {podEdited(pod) && (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => revertPod(pod)}
+                    className="mr-1 rounded px-1.5 text-xs text-gray-500 underline hover:text-gray-900 disabled:opacity-30"
+                  >
+                    되돌리기
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-label={`${pod} 위로`}
                   disabled={disabled || i === 0}
-                  onClick={() => setItems(move(currentItems, i, i - 1))}
+                  onClick={() => moveItem(i, i - 1)}
                   className="rounded border bg-white px-1.5 text-xs hover:bg-gray-100 disabled:opacity-30"
                 >
                   ↑
@@ -290,7 +394,7 @@ export default function PageEditor({
                   type="button"
                   aria-label={`${pod} 아래로`}
                   disabled={disabled || i === currentItems.length - 1}
-                  onClick={() => setItems(move(currentItems, i, i + 1))}
+                  onClick={() => moveItem(i, i + 1)}
                   className="rounded border bg-white px-1.5 text-xs hover:bg-gray-100 disabled:opacity-30"
                 >
                   ↓
@@ -332,7 +436,7 @@ export default function PageEditor({
                     aria-label={`${pod} 헤드카피`}
                     value={text.headline}
                     disabled={disabled}
-                    onChange={(e) => setTexts((prev) => ({ ...prev, [pod]: { ...text, headline: e.target.value } }))}
+                    onChange={(e) => setText(pod, { ...text, headline: e.target.value }, "headline")}
                     className="min-w-0 flex-1 rounded border bg-white px-2 py-1 text-sm font-semibold"
                   />
                   <Count length={text.headline.length} max={HEADLINE_MAX} />
@@ -343,7 +447,7 @@ export default function PageEditor({
                     value={text.body}
                     disabled={disabled}
                     rows={3}
-                    onChange={(e) => setTexts((prev) => ({ ...prev, [pod]: { ...text, body: e.target.value } }))}
+                    onChange={(e) => setText(pod, { ...text, body: e.target.value }, "body")}
                     className="min-w-0 flex-1 rounded border bg-white px-2 py-1 text-sm"
                   />
                   <Count length={text.body.length} max={BODY_MAX} />
@@ -370,7 +474,7 @@ export default function PageEditor({
                         key={index}
                         type="button"
                         disabled={disabled || chosen}
-                        onClick={() => setImages((prev) => ({ ...prev, [pod]: index }))}
+                        onClick={() => chooseImage(pod, index)}
                         title={`${index + 1}안 · ${option.content.brief.ratio}${fits ? "" : ` (${item.layout}에 맞지 않는 화면비)`}`}
                         className={`relative overflow-hidden rounded border-2 disabled:cursor-default ${
                           chosen ? "border-primary" : "border-transparent hover:border-gray-400"

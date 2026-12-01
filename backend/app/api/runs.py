@@ -23,7 +23,7 @@ from app.core.domain import LAYOUT_RATIOS, NO_SAFE_ZONE
 from app.core import templates
 from app.core.feedback import FeedbackIn, add_feedback
 from app.core.templates import ProfileConflict, TemplateNameTaken, TemplateOut, get_template
-from app.core.state import MAIN_SLOT, STEP_ORDER, ImageAdjust, Job, Option, RunInput, RunState, SlotState
+from app.core.state import MAIN_SLOT, STEP_ORDER, ImageAdjust, Job, Option, RunInput, RunState, SlotState, UndoPoint
 from app.steps import STEPS, Step
 from app.steps.copy import CopyOption, CopyStep
 from app.steps.image import ImageOption, ImageStep
@@ -252,6 +252,20 @@ def _start_job(
 
     def begin(fresh: RunState) -> None:
         fresh.job = job
+        slots = fresh.steps[step_name].slots
+        replaces = kind == "revise" or (slot in slots if slot else bool(slots))
+        fresh.undo = (
+            UndoPoint(
+                job_id=job.id,
+                kind=kind,
+                step=step_name,
+                slot=slot,
+                steps={n: fresh.steps[n].model_copy(deep=True) for n in STEP_ORDER[STEP_ORDER.index(step_name) :]},
+                html=fresh.html,
+            )
+            if replaces
+            else None
+        )
         if on_start:
             on_start(fresh)
 
@@ -285,6 +299,8 @@ def _start_job(
             def end(fresh: RunState) -> None:
                 if fresh.job and fresh.job.id == job.id:
                     fresh.job = job.model_copy(update={"error": error}) if error else None
+                if (error or cancelled) and fresh.undo and fresh.undo.job_id == job.id:
+                    fresh.undo = None
                 if cancelled:
                     for step_state in fresh.steps.values():
                         for slot_state in step_state.slots.values():
@@ -308,6 +324,23 @@ def _start_job(
 
     task.add_done_callback(done)
     return state
+
+
+@router.post("/{run_id}/undo", response_model=RunState)
+def undo_job(run_id: str, user: CurrentUser) -> RunState:
+    """마지막 다시 생성·수정 요청 전으로 되돌린다."""
+    _get_run(run_id, user)
+
+    def apply(run: RunState) -> None:
+        point = run.undo
+        if point is None:
+            raise HTTPException(409, "되돌릴 작업이 없습니다.")
+        run.steps.update(point.steps)
+        run.html = point.html
+        run.undo = None
+
+    with guard.run_lock(run_id):
+        return store.mutate_run(run_id, apply)
 
 
 @router.post("/{run_id}/job/cancel", response_model=RunState)

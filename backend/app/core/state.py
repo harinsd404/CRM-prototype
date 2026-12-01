@@ -219,6 +219,15 @@ class ImageAdjust(BaseModel):
         return self == ImageAdjust()
 
 
+class UndoPoint(BaseModel):
+    job_id: str
+    kind: Literal["generate", "revise"]
+    step: str
+    slot: str | None = None
+    steps: dict[str, StepState]
+    html: str | None = None
+
+
 class RunState(BaseModel):
     id: str
     created_at: datetime
@@ -229,6 +238,7 @@ class RunState(BaseModel):
     # 이미지 주소 → 미세 조정 값. 이미지마다 따로 두어, 다른 안으로 바꿨다 돌아와도 그 이미지의 조정이 남는다
     image_adjust: dict[str, ImageAdjust] = {}
     job: Job | None = None  # 지금 도는 작업, 또는 마지막 작업이 실패했으면 그 오류
+    undo: UndoPoint | None = None
 
     def selected(self, step_name: str, slot: str = MAIN_SLOT) -> dict[str, Any]:
         option = self.steps[step_name].slots[slot].selected_option

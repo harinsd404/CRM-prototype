@@ -299,6 +299,7 @@ export interface RunState {
   html: string | null;
   image_adjust?: Record<string, ImageAdjust>; // 이미지 주소 → ④에서 고친 확대·초점
   job?: Job | null; // 서버에서 도는 생성·수정 작업, 또는 마지막 작업이 실패했으면 그 오류
+  undo?: { kind: Job["kind"]; step: StepName; slot: string | null } | null;
 }
 
 /** 서버 백그라운드 작업 (backend/app/core/state.py Job). 요청은 바로 응답하고 화면이 실행을 다시 읽어 끝을 기다린다 */

@@ -203,6 +203,8 @@ export const api = {
       onStart,
     ),
 
+  undo: (runId: string) => request<RunState>(`/runs/${runId}/undo`, { method: "POST" }),
+
   cancelJob: (runId: string) => request<RunState>(`/runs/${runId}/job/cancel`, { method: "POST" }),
 
   // edited의 형식은 백엔드가 단계별 스키마로 검증한다 (틀리면 422)

@@ -96,6 +96,20 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
     }
   };
 
+  const undoPoint = !activeJob && run.undo?.step === step ? run.undo : null;
+  const [undoing, setUndoing] = useState(false);
+  const undo = async () => {
+    setUndoing(true);
+    setError(null);
+    try {
+      apply(await api.undo(run.id));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setUndoing(false);
+    }
+  };
+
   const lastJob = useRef(run.job);
   useEffect(() => {
     const prev = lastJob.current;
@@ -276,6 +290,21 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
             className="rounded-lg border bg-white px-3 py-1 text-xs text-gray-700 hover:bg-gray-100 disabled:opacity-40"
           >
             {stopping ? "멈추는 중…" : "생성 중지"}
+          </button>
+        </div>
+      )}
+      {undoPoint && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2 text-sm text-gray-600">
+          <p className="flex-1">
+            {undoPoint.slot ? `'${undoPoint.slot}' ` : ""}
+            {undoPoint.kind === "revise" ? "수정 요청" : "다시 생성"} 전 안으로 되돌릴 수 있습니다.
+          </p>
+          <button
+            onClick={undo}
+            disabled={undoing || busy !== null}
+            className="rounded-lg border bg-white px-3 py-1 text-xs text-gray-700 hover:bg-gray-100 disabled:opacity-40"
+          >
+            {undoing ? "되돌리는 중…" : "되돌리기"}
           </button>
         </div>
       )}
