@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { STEP_ORDER, isStepComplete, stageLabel, type PodName, type RunState } from "../types";
 import ErrorMessage from "./ErrorMessage";
-import { ask } from "./ConfirmDialog";
+import { ask, isConfirmOpen } from "./ConfirmDialog";
 import PageEditor from "./PageEditor";
 
 const PAGE_WIDTH = 1440; // 시안 템플릿의 고정 폭
@@ -100,10 +100,16 @@ export default function HtmlPreview({ run, onChange }: Props) {
     editorRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       const editor = editorRef.current;
+      const isApply = (e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === "s" || e.key === "Enter");
+      // 확인창이 위에 떠 있으면 키 입력은 확인창 것이다. 포커스를 빼앗거나 적용하지 않고, ⌘S의 브라우저 저장 창만 막는다
+      if (isConfirmOpen()) {
+        if (isApply) e.preventDefault();
+        return;
+      }
       if (e.key === "Escape") {
         e.preventDefault();
         toggleRef.current();
-      } else if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === "s" || e.key === "Enter")) {
+      } else if (isApply) {
         e.preventDefault();
         applyRef.current?.();
       } else if (e.key === "Tab" && editor) {
