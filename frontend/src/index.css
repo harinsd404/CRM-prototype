@@ -10,9 +10,9 @@
   --color-gray-200: #eef0f2;
   --color-gray-250: #e6e8ea;
   --color-gray-300: #dddee3;
-  --color-gray-400: #bbbcc2;
-  --color-gray-500: #9497a0;
-  --color-gray-600: #70737c;
+  --color-gray-400: #6e717a; /* 글자·아이콘에 쓰여 흰 배경 4.5:1 이상 */
+  --color-gray-500: #676a73;
+  --color-gray-600: #5c5f68;
   --color-gray-700: #595b66;
   --color-gray-750: #414550;
   --color-gray-800: #373b44;
@@ -21,16 +21,16 @@
 
   --color-ink: #1e2e3d;
 
-  --color-primary: #2189ff; /* 시안 Pod eyebrow 색 (P3 디자인 토큰) */
-  --color-primary-hover: #1a78e6;
-  --color-primary-pressed: #1462c2;
+  --color-primary: #1868d0; /* 흰 글자 버튼·링크 글자 4.5:1 이상 (시안 crm.html.j2는 이 CSS를 쓰지 않음) */
+  --color-primary-hover: #1457b0;
+  --color-primary-pressed: #104a96;
   --color-primary-soft: #e6f1ff;
 
-  --color-danger: #f44336;
+  --color-danger: #c9302c;
   --color-danger-strong: #c62828;
   --color-danger-soft: #fee8e7;
 
-  --color-success: #00bf40;
+  --color-success: #18803a;
   --color-success-soft: #ecf8ec;
 
   --color-warning: #a15c00;
