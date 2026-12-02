@@ -28,7 +28,7 @@ MAX_IMPORT_IMAGES = 10
 @router.post("/import", response_model=PageImportResult)
 async def import_page(body: PageImportRequest, user: CurrentUser) -> PageImportResult:
     """삼성닷컴 제품 페이지에서 제품명·컬러·Pod별 스펙(AI가 정리)과 제품 사진 후보를 가져온다. 입력 화면에 채우기 전 미리보기."""
-    guard.check_generate_rate()
+    guard.check_generate_rate(user.id)
     try:
         return await import_product_page(body)
     except PageError as e:
