@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from typing import Any
 
@@ -7,6 +8,13 @@ from app.core.state import RunState
 
 TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
 _env = Environment(loader=FileSystemLoader(TEMPLATE_DIR), autoescape=True)
+
+# 빈 스펙 자리표시가 카피에 옮겨져도 최종 시안에는 싣지 않는다 (P0-1). 뒤따르는 마침표·쉼표까지 지운다.
+_PLACEHOLDER = re.compile(r"\(?\s*(?:입력 데이터 없음|스펙 미입력)\s*\)?[.,]?")
+
+
+def _strip_placeholder(text: str) -> str:
+    return " ".join(_PLACEHOLDER.sub(" ", text).split())
 
 
 def build_html_input(run: RunState) -> dict[str, Any]:
@@ -25,8 +33,8 @@ def build_html_input(run: RunState) -> dict[str, Any]:
                 "layout": item["layout"],
                 "img": f"{run.input.target_id}_{rank}_{run.input.pod(pod).key}.png",
                 "img_ratio": image["brief"]["ratio"],
-                "headline": copy.get("headline", ""),
-                "body": copy.get("body", ""),
+                "headline": _strip_placeholder(copy.get("headline", "")),
+                "body": _strip_placeholder(copy.get("body", "")),
                 "image_url": image["image_url"],  # 미리보기용 실제 경로 (원본 JSON에는 없음)
             }
         )
