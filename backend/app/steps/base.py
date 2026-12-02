@@ -5,6 +5,9 @@ from collections.abc import Awaitable, Callable
 from functools import lru_cache
 from typing import Any, ClassVar, TypeVar
 
+import httpx
+from google.genai import errors as genai_errors
+from langchain_core.exceptions import ModelError, ModelRateLimitError
 from pydantic import BaseModel
 
 from app.config import settings
@@ -20,12 +23,37 @@ T = TypeVar("T")
 OnOption = Callable[[str, Option | None, str | None], None]
 
 
+def _api_code(error: BaseException) -> int | None:
+    """google-genai 오류(이미지, Vertex)의 HTTP 상태 코드. LangChain이 감싼 경우 원래 오류(__cause__)에서 읽는다."""
+    for e in (error, error.__cause__):
+        if isinstance(e, genai_errors.APIError):
+            return e.code
+    return None
+
+
+def is_rate_limited(error: BaseException) -> bool:
+    """사용량 초과(429, Vertex의 RESOURCE_EXHAUSTED). 텍스트는 LangChain이 공급자와 상관없이 ModelRateLimitError로 바꿔 준다."""
+    return isinstance(error, ModelRateLimitError) or _api_code(error) == 429
+
+
+def is_retryable(error: BaseException) -> bool:
+    """다시 보내면 될 수 있는 오류인지. 사진 없음·권한(403)·잘못된 요청(400)·안전 필터 차단은 몇 번을 보내도 같으므로 바로 실패한다."""
+    if isinstance(error, ModelError):  # LangChain 텍스트 모델 오류: 429·5xx·연결·시간 초과만 is_retryable
+        return error.is_retryable
+    if (code := _api_code(error)) is not None:
+        return code == 429 or code >= 500
+    if isinstance(error, TimeoutError | ConnectionError | httpx.TransportError):
+        return True
+    # 모델 출력이 스키마·검사를 어긴 경우 (ValidationError, OutputParserException, 없는 Pod 이름, DuplicateOption). 다시 쓰면 달라진다
+    return isinstance(error, ValueError)
+
+
 def failure_reason(error: BaseException) -> str:
     """끝내 실패한 안의 이유를 사람이 읽을 말로. 원인별로 할 일이 달라서 나눈다 (기다리기 / 연출 바꾸기 / 사진 넣기)."""
     text = str(error)
     if isinstance(error, TimeoutError | asyncio.TimeoutError):
         return "응답 시간 초과 (모델이 오래 응답하지 않음)"
-    if "429" in text or "RESOURCE_EXHAUSTED" in text:
+    if is_rate_limited(error):
         return "모델 사용량 초과(429) — 잠시 뒤 다시 생성"
     if "이미지가 생성되지 않았습니다" in text:
         return f"{text[:150]} (안전 필터나 연출 문제일 수 있음)"
@@ -131,12 +159,13 @@ class Step(ABC):
         return SlotState(options=done, failures=failures)
 
     async def with_retry(self, make: Callable[[], Awaitable[T]], what: str) -> T:
-        """모델 응답이 가끔 스키마를 어기거나 일시 오류가 나므로, 실패하면 그 호출만 다시 시도한다."""
+        """모델 응답이 가끔 스키마를 어기거나 일시 오류가 나므로, 실패하면 그 호출만 다시 시도한다.
+        다시 해도 안 되는 오류(is_retryable이 아님)는 기다리지 않고 바로 실패한다."""
         for attempt in range(1, GENERATE_ATTEMPTS + 1):
             try:
                 return await make()
             except Exception as e:
-                if attempt == GENERATE_ATTEMPTS:
+                if attempt == GENERATE_ATTEMPTS or not is_retryable(e):
                     raise
                 logger.warning("%s/%s 생성 실패, 다시 시도합니다", self.name, what, exc_info=True)
                 if not isinstance(e, DuplicateOption):
@@ -146,8 +175,14 @@ class Step(ABC):
     async def generate(
         self, run: RunState, slots: list[str], feedback: str | None = None, on_option: OnOption | None = None
     ) -> dict[str, SlotState]:
-        states = await asyncio.gather(*(self.generate_slot(run, slot, feedback, on_option) for slot in slots))
-        return dict(zip(slots, states))
+        """슬롯들을 함께 만든다. 한 슬롯이 실패하면 나머지를 취소한다.
+        (gather는 형제를 취소하지 않아, 실패해 원래 안으로 되돌린 뒤에도 남은 슬롯이 돌며 안을 붙이고 비용을 썼다)"""
+        try:
+            async with asyncio.TaskGroup() as tg:
+                tasks = [tg.create_task(self.generate_slot(run, slot, feedback, on_option)) for slot in slots]
+        except BaseExceptionGroup as group:
+            raise group.exceptions[0] from group  # 화면에는 처음 실패한 슬롯의 이유를 그대로 보여 준다
+        return {slot: task.result() for slot, task in zip(slots, tasks)}
 
     def make_option(self, run: RunState, slot: str, angle: str, content: BaseModel) -> Option:
         warnings = self.postprocess(run, slot, content)
