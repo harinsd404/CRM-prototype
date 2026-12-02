@@ -5,6 +5,10 @@ type Choice = { label: string; value: string; tone?: Tone };
 type Request = { title?: string; message: string; choices: Choice[]; cancelLabel: string; resolve: (value: string | null) => void };
 
 let show: ((request: Request) => void) | null = null;
+let open = false;
+
+/** 확인창이 떠 있는지. 뒤 화면의 단축키·포커스 트랩은 이때 쉬어야 한다 */
+export const isConfirmOpen = () => open;
 
 export function ask(
   message: string,
@@ -29,31 +33,35 @@ const TONE: Record<Tone, string> = {
 };
 
 export function ConfirmHost() {
-  const [request, setRequest] = useState<Request | null>(null);
+  // 요청이 겹치면 줄을 세워 하나씩 연다. 덮어쓰면 앞 요청의 Promise가 끝나지 않는다
+  const [queue, setQueue] = useState<Request[]>([]);
+  const request = queue[0] ?? null;
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    show = setRequest;
+    show = (next) => setQueue((q) => [...q, next]);
     return () => {
       show = null;
     };
   }, []);
 
-  const close = (value: string | null) => {
-    request?.resolve(value);
-    setRequest(null);
+  // 두 번 눌러도 다음 요청을 잘못 지우지 않게 그 요청만 뺀다
+  const finish = (target: Request, value: string | null) => {
+    target.resolve(value);
+    setQueue((q) => q.filter((r) => r !== target));
   };
+  const close = (value: string | null) => request && finish(request, value);
 
   useEffect(() => {
     if (!request) return;
+    open = true;
     const previous = document.activeElement as HTMLElement | null;
     box.current?.querySelector<HTMLButtonElement>("[data-cancel]")?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopImmediatePropagation();
-        request.resolve(null);
-        setRequest(null);
+        finish(request, null);
       } else if (e.key === "Tab" && box.current) {
         const buttons = [...box.current.querySelectorAll<HTMLButtonElement>("button")];
         const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
@@ -65,6 +73,7 @@ export function ConfirmHost() {
     window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("keydown", onKey, true);
+      open = false;
       previous?.focus();
     };
   }, [request]);
