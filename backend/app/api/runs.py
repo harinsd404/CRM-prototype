@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import io
 import json
 import logging
@@ -237,6 +238,7 @@ async def generate_step(
             raise JobFailed(f"'{step_name}' 생성에 실패했습니다. 다시 생성해 주세요.\n{e}") from e
 
         def apply(fresh: RunState) -> None:
+            _check_basis(fresh)
             state = fresh.steps[step_name]
             if slot is None:
                 state.slots = generated
@@ -251,6 +253,26 @@ async def generate_step(
 
 class JobFailed(Exception):
     """백그라운드 작업이 실패했을 때 화면에 보여 줄 말."""
+
+
+def _basis(run: RunState, step_name: str) -> str:
+    """step_name 생성·수정이 전제로 하는 앞 단계 선택(고친 내용 포함)의 지문."""
+    upstream = {}
+    for name in STEP_ORDER[: STEP_ORDER.index(step_name)]:
+        slot = run.steps[name].slots.get(MAIN_SLOT)
+        upstream[name] = slot.selected_option.content if slot and slot.selected_option else None
+    return hashlib.sha1(json.dumps(upstream, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
+
+
+def _basis_changed(run: RunState) -> bool:
+    job = run.job
+    return job is not None and job.basis is not None and _basis(run, job.step) != job.basis
+
+
+def _check_basis(fresh: RunState) -> None:
+    """작업 결과를 저장하기 전에 부른다. 작업이 도는 사이 앞 단계 선택이 바뀌었으면 옛 전제로 만든 결과라 저장하지 않는다."""
+    if _basis_changed(fresh):
+        raise JobFailed("생성·수정하는 사이 앞 단계 선택이 바뀌었습니다. 다시 생성해 주세요.")
 
 
 _jobs: set[asyncio.Task] = set()  # 돌고 있는 작업 (참조를 들고 있지 않으면 끝나기 전에 사라질 수 있다)
@@ -273,6 +295,10 @@ def _start_job(
     job = Job(id=uuid4().hex[:8], kind=kind, step=step_name, slot=slot, started_at=datetime.now())
 
     def begin(fresh: RunState) -> None:
+        # 메모리 잠금(guard)과 별도로 DB의 job으로도 확인한다
+        if fresh.job is not None and fresh.job.error is None:
+            raise HTTPException(409, "이 실행은 이미 생성 중입니다. 끝난 뒤 다시 시도해 주세요.")
+        job.basis = _basis(fresh, step_name)
         fresh.job = job
         slots = fresh.steps[step_name].slots
         replaces = kind == "revise" or (slot in slots if slot else bool(slots))
@@ -397,7 +423,7 @@ def _start_image_job(step: Step, run: RunState, slots: list[str], feedback: str 
     def on_option(slot: str, option: Option | None, failure: str | None) -> None:
         def add(fresh: RunState) -> None:
             current = fresh.steps["image"].slots.get(slot)
-            if current is None:
+            if current is None or _basis_changed(fresh):  # 옛 전제로 만든 이미지는 붙이지 않는다 (끝나면 되돌린다)
                 return
             current.pending = max(0, current.pending - 1)
             if option is not None:
@@ -410,8 +436,9 @@ def _start_image_job(step: Step, run: RunState, slots: list[str], feedback: str 
     async def work() -> None:
         try:
             await step.generate(run, slots, feedback, on_option)
+            store.mutate_run(run.id, _check_basis)
         except BaseException as e:  # 취소(서버 종료)도 원래 안으로 되돌린다
-            if not isinstance(e, asyncio.CancelledError):
+            if not isinstance(e, asyncio.CancelledError | JobFailed):
                 logger.exception("image 단계 생성 실패")
 
             def restore(fresh: RunState) -> None:
@@ -424,7 +451,7 @@ def _start_image_job(step: Step, run: RunState, slots: list[str], feedback: str 
                         state.slots[s] = old
 
             store.mutate_run(run.id, restore)
-            if isinstance(e, asyncio.CancelledError):
+            if isinstance(e, asyncio.CancelledError | JobFailed):
                 raise
             raise JobFailed(f"이미지 생성에 실패했습니다. 다시 생성해 주세요.\n{e}") from e
 
@@ -446,6 +473,13 @@ def select_option(run_id: str, step_name: str, body: SelectRequest, user: Curren
     _get_run(run_id, user)  # 권한 확인
 
     def apply(run: RunState) -> None:
+        # 뒤 단계 작업은 지금 고른 앞 단계 안을 전제로 만든다. 그 사이 바꾸면 옛 전제의 결과가 새 선택 위에 저장된다
+        # (같은 단계는 막지 않는다: 이미지 생성 중에도 다른 Pod나 먼저 나온 이미지를 고를 수 있다)
+        job = run.job
+        if job is not None and job.error is None and STEP_ORDER.index(step_name) < STEP_ORDER.index(job.step):
+            raise HTTPException(
+                409, "뒤 단계 생성·수정 작업이 도는 중에는 앞 단계 선택을 바꿀 수 없습니다. 작업이 끝난 뒤에 골라 주세요."
+            )
         slot = run.steps[step_name].slots.get(body.slot)
         if slot is None:
             raise HTTPException(400, f"'{step_name}' 단계에 생성된 '{body.slot}' 슬롯이 없습니다.")
@@ -503,6 +537,7 @@ async def revise_option(run_id: str, step_name: str, body: ReviseRequest, user: 
 
             def add(fresh: RunState) -> None:
                 # 수정하는 동안 다른 Pod를 고르거나 했을 수 있으니 최신 상태에 새 안만 붙이고 고른다
+                _check_basis(fresh)
                 target = fresh.steps[step_name].slots.get(body.slot)
                 if target is None:
                     raise JobFailed(f"수정하는 사이 '{body.slot}' 이미지가 다시 생성되었습니다.")
@@ -533,6 +568,7 @@ async def revise_option(run_id: str, step_name: str, body: ReviseRequest, user: 
         edited = step.make_option(run, body.slot, base.angle, revised)
 
         def apply(fresh: RunState) -> None:
+            _check_basis(fresh)
             target = fresh.steps[step_name].slots.get(body.slot)
             if target is None or body.index >= len(target.options):
                 raise JobFailed("수정하는 사이 카피안이 다시 생성되었습니다.")
