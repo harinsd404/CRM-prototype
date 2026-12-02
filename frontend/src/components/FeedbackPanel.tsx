@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../api";
+import { useLatestRequest } from "../hooks";
 import { FEEDBACK_STEP_LABELS, type Feedback, type FeedbackStep, type RunState } from "../types";
 import FeedbackItem from "./FeedbackItem";
 import { MessageIcon } from "./icons";
@@ -38,7 +39,12 @@ export default function FeedbackPanel({ run }: { run: RunState }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = () => api.runFeedback(run.id).then(setItems, (e: Error) => setError(e.message));
+  // 생성 중에는 실행이 자주 바뀌어 읽기가 겹친다. 마지막 요청만 반영한다
+  const listing = useLatestRequest();
+  const load = () => {
+    const signal = listing.next();
+    return api.runFeedback(run.id, signal).then(setItems, (e: Error) => !signal.aborted && setError(e.message));
+  };
   // 다시 생성·수정 요청이 쌓이면 실행이 바뀌므로 그때 다시 읽는다
   useEffect(() => {
     load();

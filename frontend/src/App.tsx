@@ -16,7 +16,7 @@ import TemplatesPage from "./components/TemplatesPage";
 import { ColorChips } from "./components/ColorLineupField";
 import Stepper from "./components/Stepper";
 import { Spinner } from "./components/icons";
-import { confirmLeave } from "./hooks";
+import { confirmLeave, useLatestRequest } from "./hooks";
 import { STEP_ORDER, isStepComplete, type Me, type RunInput, type RunState } from "./types";
 
 // 새로고침해도 이어서 작업할 수 있게 run id를 URL(?run=)에 둔다.
@@ -73,9 +73,12 @@ export default function App() {
     if (runId) openRun(runId);
   }, [me]);
 
+  // 실행을 연달아 누르거나 응답 전에 다른 화면으로 가면, 늦게 온 응답이 화면을 바꾸지 않게 앞 요청을 취소한다
+  const opening = useLatestRequest();
   const openRun = (runId: string) => {
     setLoadError(null);
-    api.getRun(runId).then(
+    const signal = opening.next();
+    api.getRun(runId, signal).then(
       (loaded) => {
         writeRunId(loaded.id);
         setRun(loaded);
@@ -91,6 +94,7 @@ export default function App() {
         });
       },
       (e: Error) => {
+        if (signal.aborted) return;
         writeRunId(null);
         setFailedRunId(runId);
         setLoadError(e.message);
@@ -99,6 +103,7 @@ export default function App() {
   };
 
   const startRun = (newRun: RunState) => {
+    opening.cancel();
     writeRunId(newRun.id);
     setAutoStartRun(newRun.id);
     setRun(newRun);
@@ -112,6 +117,7 @@ export default function App() {
   };
 
   const leaveTo = (next: Home) => {
+    opening.cancel();
     writeRunId(null);
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
     scrollToTop();
@@ -317,7 +323,14 @@ export default function App() {
                 onSaved={(message) => {
                   setSavingTemplate(false);
                   setNotice(message);
-                  api.getRun(run.id).then(setRun, () => null); // 저장한 템플릿 id가 실행 입력에 붙는다
+                  // 저장한 템플릿 id가 실행 입력에 붙는다. 그 사이 다른 실행으로 갔거나 더 최신이면 덮지 않는다
+                  api.getRun(run.id).then(
+                    (loaded) =>
+                      setRun((current) =>
+                        current?.id === loaded.id && loaded.updated_at >= current.updated_at ? loaded : current,
+                      ),
+                    () => null,
+                  );
                 }}
               />
             )}

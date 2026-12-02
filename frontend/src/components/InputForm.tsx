@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../api";
-import { useLeaveGuard } from "../hooks";
+import { useLatestRequest, useLeaveGuard } from "../hooks";
 import {
   MAX_EXTRA_PRODUCT_IMAGES,
   MOOD_LABELS,
@@ -101,6 +101,8 @@ export default function InputForm({ initial, onCreated }: Props) {
   }, [dirty, draft, fields, rows, profileSource]);
   useLeaveGuard(dirty && draft ? "입력한 내용이 저장되지 않았습니다. 이동할까요?" : null);
 
+  // 템플릿을 연달아 고르면 마지막 것만 채운다 (늦게 온 앞 템플릿이 덮지 않게)
+  const templateRequest = useLatestRequest();
   const restoreDraft = async () => {
     if (!draft) return;
     setFields({ ...EMPTY, ...draft.fields });
@@ -108,12 +110,14 @@ export default function InputForm({ initial, onCreated }: Props) {
     setProfileSource(draft.profileSource);
     setDraft(null);
     if (draft.fields.template_id == null) return;
+    const signal = templateRequest.next();
     try {
-      const loaded = await api.getTemplate(draft.fields.template_id);
+      const loaded = await api.getTemplate(draft.fields.template_id, signal);
+      const fold = defaultProfile ?? (await api.defaultProfile(signal));
       setTemplate(loaded);
-      setBaseline(templateBaseline(loaded, defaultProfile ?? (await api.defaultProfile())));
+      setBaseline(templateBaseline(loaded, fold));
     } catch (err) {
-      setError((err as Error).message);
+      if (!signal.aborted) setError((err as Error).message);
     }
   };
   const discardDraft = () => {
@@ -122,19 +126,23 @@ export default function InputForm({ initial, onCreated }: Props) {
   };
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     api.listTemplates().then(setTemplates, (e: Error) => setError(e.message));
     Promise.all([
-      api.defaultProfile(),
+      api.defaultProfile(signal),
       // 다른 페르소나로 만들 때도 템플릿 내용으로 되돌릴 수 있게 그 템플릿을 불러 둔다
-      initial?.template_id != null ? api.getTemplate(initial.template_id).catch(() => null) : null,
+      initial?.template_id != null ? api.getTemplate(initial.template_id, signal).catch(() => null) : null,
     ]).then(([fold, loaded]) => {
+      if (signal.aborted) return;
       setDefaultProfile(fold);
       if (loaded) {
         setTemplate(loaded);
         setBaseline(templateBaseline(loaded, fold));
         setProfileSource(`템플릿 '${loaded.name}'`);
       }
-    }, (e: Error) => setError(e.message));
+    }, (e: Error) => !signal.aborted && setError(e.message));
+    return () => controller.abort();
   }, [initial]);
 
   const profile = fields.profile ?? defaultProfile;
@@ -155,6 +163,7 @@ export default function InputForm({ initial, onCreated }: Props) {
     )
       return;
     setError(null);
+    const signal = templateRequest.next();
     if (id === null) {
       // 새 제품으로: 템플릿의 규칙·사진도 비운다 (사진을 올리고 AI로 다시 만든다)
       setTemplate(null);
@@ -171,8 +180,8 @@ export default function InputForm({ initial, onCreated }: Props) {
       return;
     }
     try {
-      const loaded = await api.getTemplate(id);
-      const base = templateBaseline(loaded, defaultProfile ?? (await api.defaultProfile()));
+      const loaded = await api.getTemplate(id, signal);
+      const base = templateBaseline(loaded, defaultProfile ?? (await api.defaultProfile(signal)));
       setTemplate(loaded);
       setBaseline(base);
       setProfileSource(`템플릿 '${loaded.name}'`);
@@ -188,7 +197,7 @@ export default function InputForm({ initial, onCreated }: Props) {
       }));
       setRows(toRows(loaded));
     } catch (err) {
-      setError((err as Error).message);
+      if (!signal.aborted) setError((err as Error).message);
     }
   };
 

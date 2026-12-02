@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import type { RunState } from "./types";
 import { confirmAction } from "./components/ConfirmDialog";
@@ -15,7 +15,9 @@ export function useRunPolling(active: boolean, run: RunState, onChange: (run: Ru
     let stopped = false;
     const timer = window.setInterval(async () => {
       const polled = await api.getRun(latest.current.id).catch(() => null);
-      if (!stopped && polled && polled.updated_at > latest.current.updated_at) notify.current(polled);
+      // 그 사이 다른 실행으로 바뀌었으면 이전 실행의 응답은 버린다
+      if (!stopped && polled && polled.id === latest.current.id && polled.updated_at > latest.current.updated_at)
+        notify.current(polled);
     }, POLL_INTERVAL_MS);
     return () => {
       stopped = true;
@@ -25,6 +27,24 @@ export function useRunPolling(active: boolean, run: RunState, onChange: (run: Ru
 }
 
 const POLL_INTERVAL_MS = 2000;
+
+/** 마지막 요청만 반영한다. next()로 새 signal을 받으면 앞 요청은 취소되고, 화면이 사라질 때도 취소된다.
+ *  취소된 요청은 AbortError로 끝나므로 오류 처리에서 signal.aborted를 보고 건너뛴다. */
+export function useLatestRequest() {
+  const current = useRef<AbortController | null>(null);
+  useEffect(() => () => current.current?.abort(), []);
+  return useMemo(
+    () => ({
+      next: () => {
+        current.current?.abort();
+        current.current = new AbortController();
+        return current.current.signal;
+      },
+      cancel: () => current.current?.abort(),
+    }),
+    [],
+  );
+}
 
 /** 생성 중에 탭을 닫거나 새로고침하면 브라우저가 한 번 묻는다. 이미지 Pod별 생성은 화면이 차례로 요청하므로 끊기면 멈춘다. */
 export function useLeaveWarning(active: boolean) {
