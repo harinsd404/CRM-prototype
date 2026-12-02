@@ -124,7 +124,17 @@ def unsourced_numbers(text: str, source: str) -> list[str]:
 _CONDITION_MARK = re.compile(r"사용 시|기준|함께|모델|\bON\b|\bOFF\b|켰을|껐을|경우")
 _CONDITION_GENERIC = {"최대", "최소", "약", "음악", "재생", "시간", "배터리", "용량", "사용", "시", "기준", "경우", "함께", "모델"}
 _PARTICLE = re.compile(r"(와|과|을|를|이|가|은|는|에|의|로|으로|에서)$")
-_SENTENCE = re.compile(r"[^.?!]+[.?!]?")
+# 문장 끝: 마침표·물음표·느낌표. 바로 뒤에 숫자가 오면(19.8%, One UI 8.5, ±0.5℃) 소수점이라 끝이 아니다
+_SENT_END = re.compile(r"[.?!](?!\d)")
+
+
+def split_sentences(text: str) -> list[str]:
+    parts, start = [], 0
+    for match in _SENT_END.finditer(text):
+        parts.append(text[start : match.end()].strip())
+        start = match.end()
+    parts.append(text[start:].strip())
+    return [p for p in parts if p]
 
 
 def _conditions(number: str, source: str) -> list[set[str]]:
@@ -148,7 +158,7 @@ def missing_conditions(headline: str, body: str, source: str) -> list[str]:
     최대 26시간)'인데 'ANC ON 기준 최대 26시간 음악을 들어보세요' — 케이스 조건이 빠지고 단독 조건이 붙었다.
     바디는 그 수치가 있는 문장에, 헤드카피는 짧으므로 바디 어딘가에 조건 단어가 있어야 한다."""
     out: dict[str, None] = {}
-    targets = [(headline, f"{headline} {body}")] + [(s, s) for s in _SENTENCE.findall(body)]
+    targets = [(headline, f"{headline} {body}")] + [(s, s) for s in split_sentences(body)]
     for text, scope in targets:
         for number in dict.fromkeys(_NUMBER.findall(text)):
             conditions = _conditions(number, source)
@@ -175,7 +185,7 @@ def unsourced_claims(text: str, source: str) -> list[str]:
 
 
 def _sentences(text: str) -> int:
-    return len([s for s in re.split(r"[.?!]\s*", text) if s.strip()])
+    return len(split_sentences(text))
 
 
 def _keeps_facts(old: str, new: str, sentences: bool, check_basis: bool = True) -> bool:

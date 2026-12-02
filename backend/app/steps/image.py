@@ -19,7 +19,7 @@ from app.core.domain import (
     NO_SAFE_ZONE,
     Ratio,
 )
-from app.core.profile import LEGACY_STATES, ProductProfile
+from app.core.profile import COLOR_TOKEN, LEGACY_STATES, ProductProfile
 from app.core.prompts import PROMPT_DIR
 from app.core.state import RunState, SlotState, strip_hex
 from app.core.store import EXTRA_PREFIX, product_image_dir, run_dir
@@ -290,11 +290,16 @@ def build_image_prompt(run: RunState, pod: str, layout: str, brief: ImageBrief) 
     has_person = brief.image_type in _PERSON_TYPES
     shows_screen = state.shows_screen and bool(profile.screen_rules.strip())
     common = _model_sections()
+    # 프로필 규칙의 자리표시를 이 안의 값으로 바꾼다. 그대로 두면 모델이 "[제품 컬러]"를 받아 참조 사진 색으로 칠한다
+    color = strip_hex(brief.color)
+    code = run.input.color_hex(color)
+    device = profile.device_rules.strip().replace(COLOR_TOKEN, f"{color} ({code})" if code else color)
+    screen = profile.screen_rules.strip().replace("[화면 콘텐츠]", brief.screen_content)
     blocks = [
         common["base"].replace("{device_noun}", profile.device_noun),
-        f"# Device\n{profile.device_rules.strip()}",
+        f"# Device\n{device}",
         state.rules.strip(),
-        *([f"# Screen\n{profile.screen_rules.strip()}", common["screen"]] if shows_screen else []),
+        *([f"# Screen\n{screen}", common["screen"]] if shows_screen else []),
         common["person"].replace("{person_rules}", profile.person_rules.strip() or _DEFAULT_PERSON_RULES)
         if has_person
         else common["no_person"],
