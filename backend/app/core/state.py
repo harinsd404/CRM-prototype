@@ -205,6 +205,8 @@ class Job(BaseModel):
     slot: str | None = None
     started_at: datetime
     error: str | None = None  # 끝내 실패한 이유. 성공하면 job 자체가 None이 된다
+    # 시작할 때 앞 단계에서 고른 안(고친 내용 포함)의 지문. 저장하기 전에 다시 계산해 다르면 옛 전제로 만든 결과라 버린다
+    basis: str | None = None
 
 
 class ImageAdjust(BaseModel):
