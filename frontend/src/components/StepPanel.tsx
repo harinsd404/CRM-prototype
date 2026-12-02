@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { api, isAbortError } from "../api";
 import { useElapsed, useLeaveGuard, useRunPolling } from "../hooks";
 import {
   STEP_LABELS,
@@ -77,11 +77,26 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
   // 이미지는 한 장씩 끝나는 대로 서버에 저장되므로, 생성 중에는 실행을 다시 읽어 끝난 이미지부터 보여준다
   useRunPolling((step === "image" && busy !== null) || serverJob !== null, run, onChange);
 
-  // 응답이 늦게 도착해도 더 최신 상태(예: 그 사이의 선택)를 되돌리지 않는다
+  // 화면을 떠나거나 다른 실행으로 바뀌면 이 화면이 보내던 요청(Pod 생성 루프, 작업 기다리기, 대기열)을 멈춘다.
+  // 서버에서 이미 시작한 작업은 계속 돈다
+  const shownRunId = useRef<string | null>(run.id);
+  const jobs = useRef<AbortController | null>(null);
+  const jobSignal = () => (jobs.current ??= new AbortController()).signal;
+  useEffect(() => {
+    shownRunId.current = run.id;
+    return () => {
+      shownRunId.current = null;
+      jobs.current?.abort();
+      jobs.current = null;
+      setQueue([]);
+    };
+  }, [run.id]);
+
+  // 응답이 늦게 도착해도 더 최신 상태(예: 그 사이의 선택)를 되돌리지 않는다. 떠난 화면·이전 실행의 응답도 버린다
   const latestRun = useRef(run);
   latestRun.current = run;
   const apply = (next: RunState) => {
-    if (next.updated_at >= latestRun.current.updated_at) onChange(next);
+    if (next.id === shownRunId.current && next.updated_at >= latestRun.current.updated_at) onChange(next);
   };
 
   const activeJob = run.job && !run.job.error && run.job.step === step ? run.job : null;
@@ -137,6 +152,7 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
       apply(await action());
       return true;
     } catch (err) {
+      if (isAbortError(err)) return false;
       setError(label ? `${label}: ${(err as Error).message}` : (err as Error).message);
       setRetry(() => again ?? null);
       return false;
@@ -200,6 +216,7 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
   // Pod를 하나씩 만들고, Pod 사이사이에 대기열(수정 요청 등)을 먼저 보낸다
   const generateEachPod = (key: string, targets: string[]) =>
     exclusive(async () => {
+      const signal = jobSignal();
       setError(null);
       setRetry(null);
       let failedAt = 0;
@@ -208,13 +225,14 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
           failedAt = i;
           setBusy(key);
           setProgress({ pod, done: i, total: targets.length });
-          apply(await api.generate(run.id, step, pod, undefined, apply));
+          apply(await api.generate(run.id, step, pod, undefined, apply, signal));
           setProgress(null);
-          if (stopped.current) break;
+          if (stopped.current || signal.aborted) break;
           await drainQueue();
         }
         return true;
       } catch (err) {
+        if (signal.aborted) return false;
         setError((err as Error).message);
         setRetry(() => () => generateEachPod(key, targets.slice(failedAt)));
         return false;
@@ -227,7 +245,7 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
   const generateAll = async () => {
     if (!(await confirmReset())) return;
     if (multiSlot) generateEachPod("all", pods);
-    else call("all", () => api.generate(run.id, step, undefined, undefined, apply));
+    else call("all", () => api.generate(run.id, step, undefined, undefined, apply, jobSignal()));
   };
   const generateMissing = () => generateEachPod("missing", missingPods);
 
@@ -361,7 +379,7 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
               multiSlot
                 ? (feedback) =>
                     schedule(slotName, feedback ? `요청하며 다시 생성 · ${feedback}` : "다시 생성", slotName, () =>
-                      api.generate(run.id, step, slotName, feedback, apply),
+                      api.generate(run.id, step, slotName, feedback, apply, jobSignal()),
                     )
                 : null
             }
@@ -373,9 +391,9 @@ export default function StepPanel({ step, run, locked, onChange, autoStart, onAu
             onRevise={(index, request, pods) =>
               multiSlot
                 ? schedule(slotName, `${index + 1}번 이미지 수정 · ${request}`, `${slotName}#${index}`, () =>
-                    api.revise(run.id, step, { slot: slotName, index, request, pods }, apply),
+                    api.revise(run.id, step, { slot: slotName, index, request, pods }, apply, jobSignal()),
                   )
-                : call(slotName, () => api.revise(run.id, step, { slot: slotName, index, request, pods }, apply))
+                : call(slotName, () => api.revise(run.id, step, { slot: slotName, index, request, pods }, apply, jobSignal()))
             }
             onKeep={() => immediate(() => api.keepImage(run.id, slotName))}
           />

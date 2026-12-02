@@ -67,6 +67,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
     });
   } catch (err) {
+    if (init?.signal?.aborted) throw err; // 화면이 취소한 요청은 연결 끊김이 아니다
     setConnected(false);
     throw new Error(`서버에 연결할 수 없습니다. 인터넷 연결이나 서버 상태를 확인해 주세요.\n${(err as Error).message}`);
   }
@@ -87,9 +88,32 @@ const JOB_POLL_ERRORS = 10; // 이만큼 연달아 읽기에 실패하면(네트
 const JOB_TIMEOUT_MS = 10 * 60 * 1000;
 const JOB_TIMEOUT_MESSAGE = "10분이 지나도 끝나지 않았습니다. '생성 중지'를 누른 뒤 다시 시도해 주세요.";
 
+/** 화면이 요청을 취소했는지 (AbortSignal). 이때는 오류로 보여 주지 않는다 */
+export const isAbortError = (err: unknown) => (err as Error | null)?.name === "AbortError";
+
+function sleep(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /** 서버 작업(run.job)이 끝날 때까지 실행을 다시 읽는다. 성공하면 job이 사라진 실행을, 실패하면 job.error로 오류를 던진다.
- * 생성은 서버에서 계속 돌므로 요청이 Cloudflare 100초 제한에 걸리지 않는다. 중간 결과(이미지 한 장씩)는 useRunPolling이 보여 준다. */
-export async function waitForJob(started: RunState, onStart?: (run: RunState) => void): Promise<RunState> {
+ * 생성은 서버에서 계속 돌므로 요청이 Cloudflare 100초 제한에 걸리지 않는다. 중간 결과(이미지 한 장씩)는 useRunPolling이 보여 준다.
+ * signal을 취소하면 기다리기만 그만둔다 (서버 작업은 계속 돈다). */
+export async function waitForJob(
+  started: RunState,
+  onStart?: (run: RunState) => void,
+  signal?: AbortSignal,
+): Promise<RunState> {
   const job = started.job;
   if (!job || job.error) return started;
   onStart?.(started);
@@ -97,13 +121,13 @@ export async function waitForJob(started: RunState, onStart?: (run: RunState) =>
   let failures = 0;
   for (;;) {
     if (Date.now() > deadline) throw new Error(JOB_TIMEOUT_MESSAGE);
-    await new Promise((resolve) => window.setTimeout(resolve, JOB_POLL_MS));
+    await sleep(JOB_POLL_MS, signal);
     let run: RunState;
     try {
-      run = await request<RunState>(`/runs/${started.id}`);
+      run = await request<RunState>(`/runs/${started.id}`, { signal });
       failures = 0;
     } catch (err) {
-      if (++failures >= JOB_POLL_ERRORS) throw err;
+      if (signal?.aborted || ++failures >= JOB_POLL_ERRORS) throw err;
       continue;
     }
     if (run.job?.id !== job.id) return run; // 끝남 (다음 작업이 이미 시작됐어도 이 작업은 끝난 것)
@@ -135,14 +159,14 @@ export const api = {
   createRun: (input: RunInput) =>
     request<RunState>("/runs", { method: "POST", body: JSON.stringify(input) }),
 
-  getRun: (runId: string) => request<RunState>(`/runs/${runId}`),
+  getRun: (runId: string, signal?: AbortSignal) => request<RunState>(`/runs/${runId}`, { signal }),
 
   updateRun: (runId: string, body: { name?: string | null; archived?: boolean }) =>
     request<RunState>(`/runs/${runId}`, { method: "PATCH", body: JSON.stringify(body) }),
 
   // 제품 템플릿 (모두가 함께 쓴다)
   listTemplates: () => request<TemplateSummary[]>("/templates"),
-  getTemplate: (id: number) => request<Template>(`/templates/${id}`),
+  getTemplate: (id: number, signal?: AbortSignal) => request<Template>(`/templates/${id}`, { signal }),
 
   // 실행의 제품명·컬러·Pod·제품 사진을 템플릿으로 저장. template_id를 주면 덮어쓴다
   saveRunAsTemplate: (runId: string, body: { template_id: number | null; name: string | null }) =>
@@ -151,8 +175,9 @@ export const api = {
   // 피드백: 실행에서 남기기·보기, 템플릿별 모아 보기(모든 사용자), 상태 바꾸기, CSV
   addFeedback: (runId: string, body: { step: FeedbackStep; pod: string | null; content: string }) =>
     request<Feedback>(`/runs/${runId}/feedback`, { method: "POST", body: JSON.stringify(body) }),
-  runFeedback: (runId: string) => request<Feedback[]>(`/runs/${runId}/feedback`),
-  listFeedback: (filter: FeedbackFilter) => request<Feedback[]>(`/feedback${feedbackQuery(filter)}`),
+  runFeedback: (runId: string, signal?: AbortSignal) => request<Feedback[]>(`/runs/${runId}/feedback`, { signal }),
+  listFeedback: (filter: FeedbackFilter, signal?: AbortSignal) =>
+    request<Feedback[]>(`/feedback${feedbackQuery(filter)}`, { signal }),
   setFeedbackStatus: (id: number, status: FeedbackStatus) =>
     request<{ ok: boolean }>(`/feedback/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
   deleteFeedback: (id: number) => request<{ ok: boolean }>(`/feedback/${id}`, { method: "DELETE" }),
@@ -170,7 +195,8 @@ export const api = {
     }),
 
   // 템플릿 메뉴: 템플릿의 제품 프로필 버전·직접 수정·피드백 개선안
-  profileVersions: (templateId: number) => request<ProfileVersion[]>(`/templates/${templateId}/profile/versions`),
+  profileVersions: (templateId: number, signal?: AbortSignal) =>
+    request<ProfileVersion[]>(`/templates/${templateId}/profile/versions`, { signal }),
   // 만든 버전 (지금 규칙과 같아 만들지 않았으면 null). base_version 뒤로 다른 사람이 바꿨으면 409
   saveProfile: (templateId: number, profile: ProductProfile, note: string, base_version: number | null) =>
     request<{ version: number | null }>(`/templates/${templateId}/profile`, {
@@ -185,7 +211,7 @@ export const api = {
     request<{ ok: boolean }>(`/templates/${templateId}/profile/versions/${version}/reject`, { method: "POST" }),
 
   // 제품 프로필: 기본(Fold), 올린 사진으로 AI 생성
-  defaultProfile: () => request<ProductProfile>("/profiles/default"),
+  defaultProfile: (signal?: AbortSignal) => request<ProductProfile>("/profiles/default", { signal }),
   importProductPage: (body: { url: string; pods: string[] }) =>
     request<PageImportResult>("/product-pages/import", { method: "POST", body: JSON.stringify(body) }),
   importPageImages: (urls: string[]) =>
@@ -216,13 +242,15 @@ export const api = {
     slot?: string,
     feedback?: string,
     onStart?: (run: RunState) => void,
+    signal?: AbortSignal,
   ) =>
     waitForJob(
       await request<RunState>(
         `/runs/${runId}/steps/${step}/generate${slot ? `?slot=${encodeURIComponent(slot)}` : ""}`,
-        { method: "POST", body: JSON.stringify({ feedback: feedback ?? null }) },
+        { method: "POST", body: JSON.stringify({ feedback: feedback ?? null }), signal },
       ),
       onStart,
+      signal,
     ),
 
   // 고른 안의 일부를 요청대로 고친다. 이미지: 그 이미지를 고친 새 안 추가 / 카피: pods에 적은 Pod만(전체 가능) 다시 쓰기
@@ -231,10 +259,12 @@ export const api = {
     step: StepName,
     body: { slot: string; index: number; request: string; pods?: string[] },
     onStart?: (run: RunState) => void,
+    signal?: AbortSignal,
   ) =>
     waitForJob(
-      await request<RunState>(`/runs/${runId}/steps/${step}/revise`, { method: "POST", body: JSON.stringify(body) }),
+      await request<RunState>(`/runs/${runId}/steps/${step}/revise`, { method: "POST", body: JSON.stringify(body), signal }),
       onStart,
+      signal,
     ),
 
   undo: (runId: string) => request<RunState>(`/runs/${runId}/undo`, { method: "POST" }),

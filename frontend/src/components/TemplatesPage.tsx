@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { useLatestRequest } from "../hooks";
 import { diffProfiles } from "../profileDiff";
 import type { ProductProfile, ProfileVersion, Template, TemplateSummary } from "../types";
 import { Spinner } from "./icons";
@@ -51,12 +52,20 @@ export default function TemplatesPage() {
   }, []);
 
   // keepDraft: 고치던 내용(draft)을 그대로 둔다 (개선안 만들기·거절처럼 사용 중 규칙이 바뀌지 않는 동작)
+  // 템플릿을 연달아 바꾸면 앞 템플릿 요청은 취소한다 (늦게 온 앞 템플릿이 draft를 덮지 않게)
+  const loading = useLatestRequest();
   const load = async (id: number, keepDraft = false) => {
-    const [loaded, history, feedback] = await Promise.all([
-      api.getTemplate(id),
-      api.profileVersions(id),
-      api.listFeedback({ template: id, status: "open", source: null }),
-    ]);
+    const signal = loading.next();
+    const results = await Promise.all([
+      api.getTemplate(id, signal),
+      api.profileVersions(id, signal),
+      api.listFeedback({ template: id, status: "open", source: null }, signal),
+    ]).catch((err) => {
+      if (signal.aborted) return null;
+      throw err;
+    });
+    if (!results) return;
+    const [loaded, history, feedback] = results;
     setTemplate(loaded);
     setVersions(history);
     setOpenFeedback(feedback.length);

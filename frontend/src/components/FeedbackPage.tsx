@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { useLatestRequest } from "../hooks";
 import {
   FEEDBACK_SOURCE_LABELS,
   FEEDBACK_STATUS_LABELS,
@@ -27,9 +28,12 @@ export default function FeedbackPage({ onOpenRun }: { onOpenRun: (runId: string)
     api.listTemplates().then(setTemplates, (e: Error) => setError(e.message));
   }, []);
 
+  // 필터를 연달아 바꾸면 마지막 필터의 목록만 보여 준다
+  const listing = useLatestRequest();
   const load = () => {
+    const signal = listing.next();
     setItems(null);
-    api.listFeedback(filter).then(setItems, (e: Error) => setError(e.message));
+    api.listFeedback(filter, signal).then(setItems, (e: Error) => !signal.aborted && setError(e.message));
   };
   useEffect(load, [filter]);
 

@@ -478,11 +478,17 @@ function PhotoColorPicker({
   const [hover, setHover] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const showing = useRef(0); // 사진을 연달아 고르면 마지막 사진만 그린다 (onload 순서가 뒤바뀔 수 있다)
   const show = (url: string, revoke = false) => {
+    const seq = ++showing.current;
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
-      const canvas = canvasRef.current!;
+      const canvas = canvasRef.current;
+      if (seq !== showing.current || !canvas) {
+        if (revoke) URL.revokeObjectURL(url);
+        return;
+      }
       const scale = Math.min(1, 640 / img.width, 360 / img.height);
       canvas.width = Math.round(img.width * scale);
       canvas.height = Math.round(img.height * scale);
@@ -496,7 +502,10 @@ function PhotoColorPicker({
       }
       setCurrent(url);
     };
-    img.onerror = () => setError("사진을 불러오지 못했습니다.");
+    img.onerror = () => {
+      if (revoke) URL.revokeObjectURL(url);
+      if (seq === showing.current) setError("사진을 불러오지 못했습니다.");
+    };
     img.src = url;
   };
   const showFile = (file: File | null | undefined) => {
