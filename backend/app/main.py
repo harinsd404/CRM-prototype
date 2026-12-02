@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, feedback, product_images, product_pages, profiles, runs, templates
+from app.api import auth, feedback, files, product_images, product_pages, profiles, runs, templates
 from app.config import BACKEND_DIR, settings
 from app.core.auth import SESSION_COOKIE, user_from_token
 from app.core import store
@@ -32,8 +32,8 @@ class StripBasePath:
         await self.app(scope, receive, send)
 
 
-# 정적 파일 마운트(생성 이미지·올린 사진)는 라우터 의존성이 걸리지 않아서, 로그인 검사를 여기서 한다
-_PROTECTED_FILES = ("/api/files/", "/api/uploads/")
+# 정적 파일 마운트(올린 사진·제품 사진·폰트)는 라우터 의존성이 걸리지 않아서, 로그인 검사를 여기서 한다
+_PROTECTED_FILES = ("/api/uploads/", "/api/assets/")
 
 
 class RequireLoginForFiles:
@@ -66,8 +66,8 @@ app.include_router(profiles.router, prefix="/api")
 app.include_router(product_pages.router, prefix="/api")
 # 라우터를 마운트보다 먼저 등록해야 POST /api/uploads가 아래 /api/uploads 마운트에 가려지지 않는다
 app.include_router(product_images.router, prefix="/api")
-# 생성된 이미지: /api/files/{run_id}/images/{파일명}
-app.mount("/api/files", StaticFiles(directory=settings.data_dir), name="files")
+# 생성된 이미지: /api/files/{run_id}/images/{파일명} (실행 소유자만)
+app.include_router(files.router, prefix="/api")
 # 입력 화면에서 올린 제품 사진: /api/uploads/{파일명}
 app.mount("/api/uploads", StaticFiles(directory=settings.upload_dir), name="uploads")
 # 시안 HTML이 쓰는 폰트 등: /api/assets/fonts/SamsungOne-400.woff2
