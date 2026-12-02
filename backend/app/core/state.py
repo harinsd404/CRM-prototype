@@ -138,7 +138,10 @@ class RunInput(BaseModel):
 
     def format(self) -> str:
         """모든 프롬프트에 공통으로 들어가는 [입력 데이터] 블록."""
-        specs = "\n".join(f"  - {pod.name} : {pod.spec.strip() or '(입력 데이터 없음)'}" for pod in self.pods)
+        # 빈 스펙을 '(입력 데이터 없음)' 같은 자리표시로 넣으면 모델이 그 문구를 카피로 옮겨 쓴다 (P0-1).
+        # 인용할 문구가 아니라 지시로 적는다.
+        empty = "스펙 미입력. 이 Pod는 수치·기능을 쓰지 않고 Pod명과 제품명만으로 씁니다"
+        specs = "\n".join(f"  - {pod.name} : {pod.spec.strip() or empty}" for pod in self.pods)
         return "\n".join(
             [
                 f"- 타겟 페르소나 : {self.persona}",

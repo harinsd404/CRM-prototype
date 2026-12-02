@@ -400,7 +400,7 @@ class CopyStep(TextStep):
     def mock_option(self, run: RunState, slot: str, angle: str, index: int) -> CopyOption:
         pods = []
         for i, item in enumerate(self._plan(run)):
-            spec = run.input.pod(item["pod"]).spec.strip() or "(입력 데이터 없음)"
+            spec = run.input.pod(item["pod"]).spec.strip() or f"{run.input.product_name} {item['pod']}"
             pods.append(
                 PodCopy(
                     pod=item["pod"],
