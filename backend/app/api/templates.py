@@ -105,7 +105,7 @@ async def propose_profile(template_id: int, user: CurrentUser) -> ProfileVersion
     items = feedback.list_feedback(user.id, template_id=template_id, status="open")
     if not items:
         raise HTTPException(400, "이 템플릿에 확인 전 피드백이 없습니다.")
-    guard.check_generate_rate()
+    guard.check_generate_rate(user.id)
     current = template.profile or FOLD_PROFILE
     try:
         draft = await propose(current, items)

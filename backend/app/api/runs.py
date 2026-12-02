@@ -220,7 +220,7 @@ async def generate_step(
         raise HTTPException(400, f"'{step_name}' 단계에 없는 슬롯입니다: {slot} (가능: {', '.join(all_slots)})")
 
     slots = [slot] if slot else all_slots
-    guard.check_generate_rate()
+    guard.check_generate_rate(user.id)
     if step_name == "image":
         guard.check_image_budget(len(slots) * settings.num_options)
     if feedback:  # 다시 만들기 전 결과에 대한 요청이라 생성 전에 남긴다
@@ -484,7 +484,7 @@ async def revise_option(run_id: str, step_name: str, body: ReviseRequest, user: 
         raise HTTPException(400, f"고칠 수 있는 안은 0~{len(slot.options) - 1}번입니다.")
     request = body.request.strip()
 
-    guard.check_generate_rate()
+    guard.check_generate_rate(user.id)
     if isinstance(step, ImageStep):
         guard.check_image_budget(1)
     pod = body.slot if isinstance(step, ImageStep) else (body.pods[0] if len(body.pods) == 1 else None)
