@@ -78,7 +78,7 @@ async def _briefs(run: RunState, record: dict[str, Any]) -> list[dict[str, float
     record["brief"] = {}
     for item in run.selected("pod")["items"]:
         pod, layout = item["pod"], item["layout"]
-        briefs = await step.with_retry(lambda: step._write_briefs(run, pod, layout, angles, None), f"{pod} 연출안")
+        briefs = await step.with_retry(lambda pod=pod, layout=layout: step._write_briefs(run, pod, layout, angles, None), f"{pod} 연출안")
         options, metrics = [], []
         for angle, brief in zip(angles, briefs):
             normalize_brief(brief, layout, profile)
