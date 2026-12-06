@@ -16,7 +16,9 @@ interface Props {
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
-const BLUE = "#2189ff";
+// 틀은 시안 iframe 안에 그려서 앱의 CSS 변수가 없다. 앱 문서의 primary 토큰 값을 읽어 쓴다
+const primaryColor = () =>
+  getComputedStyle(document.documentElement).getPropertyValue("--color-primary").trim() || "#1868d0";
 const STYLE_ID = "crm-edit-style";
 const OVERLAY_ID = "crm-crop";
 // iframe 안에 넣는 편집용 스타일. 저장되는 시안에는 들어가지 않는다
@@ -145,13 +147,13 @@ export default function FrameCrop({ frame, frameVersion, toolbarHost, target, va
     ghost.draggable = false;
     ghost.alt = "";
     const outline = make("div", { borderStyle: "solid", borderColor: "rgba(33,137,255,.9)", pointerEvents: "none" });
-    const window_ = make("div", { borderStyle: "solid", borderColor: BLUE, pointerEvents: "auto", cursor: "grab", touchAction: "none" });
+    const window_ = make("div", { borderStyle: "solid", borderColor: primaryColor(), pointerEvents: "auto", cursor: "grab", touchAction: "none" });
     const handles = Object.fromEntries(
       CORNERS.map((corner) => {
         const handle = make("div", {
           background: "#fff",
           borderStyle: "solid",
-          borderColor: BLUE,
+          borderColor: primaryColor(),
           boxShadow: "0 1px 4px rgba(0,0,0,.35)",
           pointerEvents: "auto",
           touchAction: "none",

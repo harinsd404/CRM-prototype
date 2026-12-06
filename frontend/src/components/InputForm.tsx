@@ -472,7 +472,7 @@ export default function InputForm({ initial, onCreated }: Props) {
         <button
           disabled={busy}
           className={`rounded-lg px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-40 ${
-            missing.length > 0 ? "bg-gray-400 hover:bg-gray-500" : "bg-primary hover:bg-primary-hover active:bg-primary-pressed"
+            missing.length > 0 ? "bg-gray-350 hover:bg-gray-450" : "bg-primary hover:bg-primary-hover active:bg-primary-pressed"
           }`}
         >
           {busy ? "만드는 중…" : "시작하기"}

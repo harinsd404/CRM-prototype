@@ -28,7 +28,7 @@ export async function confirmAction(
 
 const TONE: Record<Tone, string> = {
   primary: "bg-primary text-white hover:bg-primary-hover",
-  danger: "bg-danger-strong text-white hover:bg-danger",
+  danger: "bg-danger-strong text-white hover:bg-danger-hover",
   default: "border bg-white text-gray-700 hover:bg-gray-100",
 };
 

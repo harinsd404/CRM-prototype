@@ -490,7 +490,7 @@ export default function PageEditor({
                         onClick={() => chooseImage(pod, index)}
                         title={`${index + 1}안 · ${option.content.brief.ratio}${fits ? "" : ` (${item.layout}에 맞지 않는 화면비)`}`}
                         className={`relative overflow-hidden rounded border-2 disabled:cursor-default ${
-                          chosen ? "border-primary" : "border-transparent hover:border-gray-400"
+                          chosen ? "border-primary" : "border-transparent hover:border-gray-350"
                         }`}
                       >
                         <img

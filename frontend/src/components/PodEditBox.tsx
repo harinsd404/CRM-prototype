@@ -69,7 +69,7 @@ export default function PodEditBox({ content, disabled, onSave }: Props) {
               onDragOver={(e) => onDragOver(e, i)}
               onDragEnd={() => setDragging(null)}
               className={`flex flex-wrap items-center gap-3 rounded-lg border bg-white p-3 transition ${
-                dragging === i ? "border-primary opacity-60 shadow-md" : "hover:border-gray-400"
+                dragging === i ? "border-primary opacity-60 shadow-md" : "hover:border-gray-350"
               } ${disabled ? "" : "cursor-grab active:cursor-grabbing"}`}
             >
               <span className="select-none text-gray-400" aria-hidden>

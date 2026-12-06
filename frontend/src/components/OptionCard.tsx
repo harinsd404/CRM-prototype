@@ -66,7 +66,7 @@ export default function OptionCard({ index, step, option, original, selected, di
       onKeyDown={onKeyDown}
       className={`group flex cursor-pointer flex-col rounded-xl border-2 bg-white p-4 text-left text-sm transition ${
         disabled ? "cursor-wait" : ""
-      } ${selected ? "border-primary ring-2 ring-primary-soft" : "border-gray-200 hover:border-gray-400"}`}
+      } ${selected ? "border-primary ring-2 ring-primary-soft" : "border-gray-200 hover:border-gray-350"}`}
     >
       {/* 머리: 안 번호 + 이 안의 방향 */}
       <span className="flex items-center justify-between gap-2">
