@@ -69,7 +69,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch (err) {
     if (init?.signal?.aborted) throw err; // 화면이 취소한 요청은 연결 끊김이 아니다
     setConnected(false);
-    throw new Error(`서버에 연결할 수 없습니다. 인터넷 연결이나 서버 상태를 확인해 주세요.\n${(err as Error).message}`);
+    throw new Error(`서버에 연결할 수 없습니다. 인터넷 연결이나 서버 상태를 확인해 주세요.\n${(err as Error).message}`, { cause: err });
   }
   setConnected(res.status !== 502 && res.status !== 503 && res.status !== 504);
   if (!res.ok) {
