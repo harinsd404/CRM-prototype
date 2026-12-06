@@ -10,10 +10,14 @@
   --color-gray-200: #eef0f2;
   --color-gray-250: #e6e8ea;
   --color-gray-300: #dddee3;
-  --color-gray-400: #6e717a; /* 글자·아이콘에 쓰여 흰 배경 4.5:1 이상 */
-  --color-gray-500: #676a73;
-  --color-gray-600: #5c5f68;
-  --color-gray-700: #595b66;
+  /* 350·450은 테두리·채움·비활성 버튼용 연한 회색 (글자에 쓰지 않는다) */
+  --color-gray-350: #bbbcc2;
+  --color-gray-450: #9497a0;
+  /* 400~700은 글자·아이콘용. 흰 배경 대비 4.9 → 5.8 → 6.8 → 8.2로 단계마다 구분되게 벌린다 */
+  --color-gray-400: #6e717a;
+  --color-gray-500: #62656e;
+  --color-gray-600: #595b66;
+  --color-gray-700: #4c4f58;
   --color-gray-750: #414550;
   --color-gray-800: #373b44;
   --color-gray-850: #292c35;
@@ -28,6 +32,7 @@
 
   --color-danger: #c9302c;
   --color-danger-strong: #c62828;
+  --color-danger-hover: #a51d1a; /* danger-strong 버튼의 hover (danger와 거의 같은 색이라 따로 둔다) */
   --color-danger-soft: #fee8e7;
 
   --color-success: #18803a;

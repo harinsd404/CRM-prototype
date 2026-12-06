@@ -2,7 +2,7 @@ import type { Layout } from "../types";
 
 /** 레이아웃 모양을 작은 도식으로 보여준다 (텍스트 = 회색 막대, 이미지 = 파란 면). */
 export default function LayoutIcon({ layout }: { layout: Layout }) {
-  const text = <span className="block h-1 w-3/5 rounded-full bg-gray-400" />;
+  const text = <span className="block h-1 w-3/5 rounded-full bg-gray-350" />;
   const image = <span className="block min-h-0 flex-1 self-stretch rounded-sm bg-primary/60" />;
   return (
     <span className="flex h-7 w-10 shrink-0 overflow-hidden rounded border bg-white p-0.5">
