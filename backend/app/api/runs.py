@@ -5,8 +5,8 @@ import json
 import logging
 import re
 import zipfile
-from datetime import datetime
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -17,14 +17,13 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.api.auth import CurrentUser
 from app.config import settings
-from app.core import guard, store
+from app.core import guard, store, templates
 from app.core.db import User
-from app.core.render import build_html_input, render_crm
 from app.core.domain import LAYOUT_RATIOS, NO_SAFE_ZONE
-from app.core import templates
 from app.core.feedback import FeedbackIn, add_feedback
-from app.core.templates import ProfileConflict, TemplateNameTaken, TemplateOut, get_template
+from app.core.render import build_html_input, render_crm
 from app.core.state import MAIN_SLOT, STEP_ORDER, ImageAdjust, Job, Option, RunInput, RunState, SlotState, UndoPoint
+from app.core.templates import ProfileConflict, TemplateNameTaken, TemplateOut, get_template
 from app.steps import STEPS, Step
 from app.steps.copy import CopyOption, CopyStep
 from app.steps.image import ImageOption, ImageStep

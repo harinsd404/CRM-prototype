@@ -1,0 +1,41 @@
+name: backend
+
+on:
+  pull_request:
+    paths: ["backend/**", ".github/workflows/backend.yml"]
+  push:
+    branches: [main]
+    paths: ["backend/**", ".github/workflows/backend.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    # 테스트는 mock 모드로만 돈다 (tests/conftest.py가 강제). 외부 모델·GCP 인증이 필요 없다
+    env:
+      LLM_PROVIDER: mock
+      IMAGE_PROVIDER: placeholder
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked
+      - name: ruff
+        run: uv run ruff check .
+      - name: pytest
+        run: uv run pytest
+      - name: pyright
+        # 구조화 출력 타입(BaseModel → 단계별 모델) 오류가 남아 있어 아직 막지 않는다. #50 타입화 뒤 막는다
+        continue-on-error: true
+        run: uv run pyright
