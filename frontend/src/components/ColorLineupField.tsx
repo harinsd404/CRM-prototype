@@ -52,7 +52,7 @@ function guessName(hex: string): string {
   const l = (max + min) / 2;
   const s = max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
   if (s < 0.12 || max - min < 0.06) return l > 0.85 ? "화이트" : l > 0.6 ? "실버" : l > 0.3 ? "그레이" : "블랙";
-  let h = 0;
+  let h: number;
   if (max === r) h = ((g - b) / (max - min) + 6) % 6;
   else if (max === g) h = (b - r) / (max - min) + 2;
   else h = (r - g) / (max - min) + 4;
