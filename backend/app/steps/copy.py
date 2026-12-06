@@ -5,9 +5,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.config import settings
 from app.core.domain import LAYOUT_DESCRIPTIONS, pod_rules
 from app.core.state import RunState
-from app.config import settings
 from app.steps.base import TextStep, invoke_structured
 
 HEADLINE_MAX = 20

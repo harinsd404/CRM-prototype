@@ -13,9 +13,9 @@ from app.steps.product_page import (
     PageError,
     PageImportRequest,
     PageImportResult,
-    page_client,
     download_image,
     import_product_page,
+    page_client,
 )
 
 logger = logging.getLogger(__name__)

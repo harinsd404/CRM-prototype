@@ -104,7 +104,7 @@ class Step(ABC):
     ) -> BaseModel:
         """안 하나를 만든다."""
 
-    def check_output(self, run: RunState, slot: str, content: BaseModel) -> None:
+    def check_output(self, run: RunState, slot: str, content: BaseModel) -> None:  # noqa: B027 (단계마다 고를 수 있는 빈 기본 구현)
         """출력이 다음 단계를 깨뜨리면(예: 입력에 없는 Pod 이름) ValueError. 생성 중이면 그 안을 다시 만들고,
         사람이 고친 내용이면 거절한다."""
 

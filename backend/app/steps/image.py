@@ -23,8 +23,8 @@ from app.core.profile import COLOR_TOKEN, LEGACY_STATES, ProductProfile
 from app.core.prompts import PROMPT_DIR
 from app.core.state import RunState, SlotState, strip_hex
 from app.core.store import EXTRA_PREFIX, product_image_dir, run_dir
-from app.providers.image import Reference, get_image_provider
 from app.llm import get_chat_model
+from app.providers.image import Reference, get_image_provider
 from app.steps.base import OnOption, Step, invoke_structured, option_label, with_feedback
 
 logger = logging.getLogger(__name__)
