@@ -1,0 +1,31 @@
+version: 2
+updates:
+  # 백엔드 (uv.lock)
+  - package-ecosystem: uv
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 5
+    groups:
+      backend-minor:
+        update-types: [minor, patch]
+
+  # 프론트 (pnpm-lock.yaml)
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 5
+    groups:
+      frontend-minor:
+        update-types: [minor, patch]
+
+  # 워크플로에 쓴 액션
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
