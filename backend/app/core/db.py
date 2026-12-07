@@ -116,6 +116,8 @@ class Run(Base):
     persona: Mapped[str] = mapped_column(Text)
     product_name: Mapped[str] = mapped_column(String(200))
     state: Mapped[str] = mapped_column(Text)  # RunState JSON
+    # 낙관적 잠금: 쓸 때마다 1씩 오른다. 읽은 뒤 다른 쓰기가 끼어들었으면 store.mutate_run이 다시 읽어 다시 적용한다
+    version: Mapped[int] = mapped_column(default=0, server_default="0")
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime] = mapped_column(index=True)
 
@@ -169,6 +171,8 @@ def _add_missing_columns() -> None:
         columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(runs)")}
         if "template_id" not in columns:
             conn.exec_driver_sql("ALTER TABLE runs ADD COLUMN template_id INTEGER REFERENCES templates(id) ON DELETE SET NULL")
+        if "version" not in columns:
+            conn.exec_driver_sql("ALTER TABLE runs ADD COLUMN version INTEGER NOT NULL DEFAULT 0")
         columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(profile_versions)")}
         if columns and "feedback_ids" not in columns:
             conn.exec_driver_sql("ALTER TABLE profile_versions ADD COLUMN feedback_ids TEXT NOT NULL DEFAULT ''")

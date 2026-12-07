@@ -18,6 +18,11 @@ store.clear_unfinished_jobs()
 app = FastAPI(title="CRM 시안 생성 프로토타입")
 
 
+@app.exception_handler(store.RunConflict)
+async def _run_conflict(request, exc: store.RunConflict) -> JSONResponse:
+    return JSONResponse({"detail": "같은 실행을 동시에 고치는 요청이 겹쳤습니다. 잠시 뒤 다시 시도해 주세요."}, status_code=409)
+
+
 class StripBasePath:
     """/park/api/... 로 들어온 요청을 /api/... 로 바꿔 처리한다 (경로 없이 들어온 요청도 그대로 받는다)."""
 
