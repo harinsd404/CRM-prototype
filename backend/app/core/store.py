@@ -1,12 +1,11 @@
 import re
 import shutil
-import threading
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 from app.config import settings
 from app.core.db import Run, session_scope
@@ -117,34 +116,55 @@ def create_run(run_input: RunInput, user_id: int) -> RunState:
     return run
 
 
-def save_run(run: RunState) -> None:
-    """진행 상태를 DB에 쓴다. 생성 중에도 화면이 주기적으로 읽으므로 한 번의 트랜잭션으로 바꾼다."""
+class RunConflict(Exception):
+    """같은 실행을 동시에 고치는 요청이 계속 겹쳐 저장하지 못했다."""
+
+
+_MUTATE_ATTEMPTS = 20
+
+
+def _load_versioned(run_id: str) -> tuple[RunState, int] | None:
+    with session_scope() as db:
+        row = db.get(Run, run_id)
+        if row is None:
+            return None
+        return RunState.model_validate_json(row.state), row.version
+
+
+def _save_if_unchanged(run: RunState, version: int) -> bool:
+    """읽은 뒤 아무도 쓰지 않았을 때만(version이 그대로일 때만) 쓴다. 한 문장이라 SQLite에서 원자적이다."""
     run.updated_at = datetime.now()
     with session_scope() as db:
-        row = db.get(Run, run.id)
-        if row is None:
-            raise ValueError(f"DB에 없는 실행입니다: {run.id}")
-        row.state = run.model_dump_json()
-        row.persona = run.input.persona
-        row.product_name = run.input.product_name
-        row.template_id = run.input.template_id
-        row.updated_at = run.updated_at
-
-
-# 한 실행의 상태를 읽고-고치고-쓰는 동안 다른 쓰기가 끼어들지 않게 한다 (생성 중 선택 등)
-_write_lock = threading.RLock()
+        result = db.execute(
+            update(Run)
+            .where(Run.id == run.id, Run.version == version)
+            .values(
+                state=run.model_dump_json(),
+                persona=run.input.persona,
+                product_name=run.input.product_name,
+                template_id=run.input.template_id,
+                updated_at=run.updated_at,
+                version=version + 1,
+            )
+        )
+        return result.rowcount == 1  # type: ignore[attr-defined]
 
 
 def mutate_run(run_id: str, change: Callable[[RunState], None]) -> RunState:
     """최신 상태를 다시 읽어 change로 고치고 저장한다. 오래 걸리는 생성이 들고 있던 옛 상태로
-    그 사이의 선택·수정을 덮어쓰지 않게, 실행 상태를 쓰는 곳은 모두 이것을 쓴다. change가 예외를 내면 저장하지 않는다."""
-    with _write_lock:
-        run = load_run(run_id)
-        if run is None:
+    그 사이의 선택·수정을 덮어쓰지 않게, 실행 상태를 쓰는 곳은 모두 이것을 쓴다. change가 예외를 내면 저장하지 않는다.
+
+    잠금 없이 실행별 version으로 맞춘다(낙관적 잠금): 읽은 뒤 다른 쓰기가 먼저 저장했으면 다시 읽어 change를 다시 적용한다.
+    그래서 change는 여러 번 불려도 되게(읽은 상태만 보고 결정하게) 쓴다. 다른 실행끼리는 서로 기다리지 않는다."""
+    for _ in range(_MUTATE_ATTEMPTS):
+        loaded = _load_versioned(run_id)
+        if loaded is None:
             raise ValueError(f"DB에 없는 실행입니다: {run_id}")
+        run, version = loaded
         change(run)
-        save_run(run)
-        return run
+        if _save_if_unchanged(run, version):
+            return run
+    raise RunConflict(f"같은 실행을 동시에 고치는 요청이 많아 저장하지 못했습니다: {run_id}")
 
 
 JOB_INTERRUPTED = "서버가 다시 시작되어 작업이 중단되었습니다. 다시 생성해 주세요."
@@ -152,20 +172,28 @@ JOB_INTERRUPTED = "서버가 다시 시작되어 작업이 중단되었습니다
 
 def clear_unfinished_jobs() -> int:
     """서버를 시작할 때: 지난번에 돌다가 서버가 꺼져 끝나지 못한 작업을 실패로 표시하고, 만드는 중 표시(pending)를 지운다.
-    그대로 두면 화면이 끝나지 않는 작업을 계속 기다린다."""
+    그대로 두면 화면이 끝나지 않는 작업을 계속 기다린다. 작업 잠금은 run.job 하나라 이것으로 모두 풀린다."""
     with session_scope() as db:
-        ids = [row.id for row in db.scalars(select(Run).where(Run.state.contains('"job":{')))]
+        # JSON 안의 값으로 찾는다 (직렬화 모양에 기대는 문자열 검색은 공백·순서가 바뀌면 깨진다)
+        ids = list(db.scalars(select(Run.id).where(func.json_type(Run.state, "$.job") == "object")))
+
     cleared = 0
     for run_id in ids:
-        run = load_run(run_id)
-        if run is None or run.job is None or run.job.error:
-            continue
-        run.job = run.job.model_copy(update={"error": JOB_INTERRUPTED})
-        for step in run.steps.values():
-            for slot in step.slots.values():
-                slot.pending = 0
-        save_run(run)
-        cleared += 1
+        interrupted = False
+
+        def interrupt(run: RunState) -> None:
+            nonlocal interrupted
+            interrupted = False  # 다시 적용될 수 있어서 매번 새로 정한다
+            if run.job is None or run.job.error:
+                return
+            run.job = run.job.model_copy(update={"error": JOB_INTERRUPTED})
+            for step in run.steps.values():
+                for slot in step.slots.values():
+                    slot.pending = 0
+            interrupted = True
+
+        mutate_run(run_id, interrupt)
+        cleared += interrupted
     return cleared
 
 

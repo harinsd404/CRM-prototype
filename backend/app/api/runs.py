@@ -290,11 +290,10 @@ def _start_job(
     """검사가 끝난 생성·수정을 백그라운드 작업으로 돌리고 바로 응답한다 (Cloudflare 100초 제한).
     작업은 실행 상태의 job에 기록되고, 끝나면 결과를 저장하며 job을 지운다. 실패하면 job.error를 남긴다.
     화면은 실행을 다시 읽어 job이 끝날 때까지 기다린다 (frontend api.ts waitForJob)."""
-    guard.lock_run(run_id)
     job = Job(id=uuid4().hex[:8], kind=kind, step=step_name, slot=slot, started_at=datetime.now())
 
     def begin(fresh: RunState) -> None:
-        # 메모리 잠금(guard)과 별도로 DB의 job으로도 확인한다
+        # 작업 잠금은 run.job 하나다. mutate_run 안에서 확인하고 넣으므로 동시에 두 요청이 와도 하나만 들어간다
         if fresh.job is not None and fresh.job.error is None:
             raise HTTPException(409, "이 실행은 이미 생성 중입니다. 끝난 뒤 다시 시도해 주세요.")
         job.basis = _basis(fresh, step_name)
@@ -316,11 +315,7 @@ def _start_job(
         if on_start:
             on_start(fresh)
 
-    try:
-        state = store.mutate_run(run_id, begin)
-    except BaseException:
-        guard.unlock_run(run_id)
-        raise
+    state = store.mutate_run(run_id, begin)
 
     async def runner() -> None:
         error: str | None = None
@@ -353,10 +348,7 @@ def _start_job(
                         for slot_state in step_state.slots.values():
                             slot_state.pending = 0
 
-            try:
-                store.mutate_run(run_id, end)
-            finally:
-                guard.unlock_run(run_id)
+            store.mutate_run(run_id, end)
         if cancelled:
             raise asyncio.CancelledError
 
@@ -379,6 +371,8 @@ def undo_job(run_id: str, user: CurrentUser) -> RunState:
     _get_run(run_id, user)
 
     def apply(run: RunState) -> None:
+        if run.job is not None and run.job.error is None:
+            raise HTTPException(409, "생성·수정 작업이 도는 중입니다. 작업이 끝난 뒤에 되돌려 주세요.")
         point = run.undo
         if point is None:
             raise HTTPException(409, "되돌릴 작업이 없습니다.")
@@ -386,8 +380,7 @@ def undo_job(run_id: str, user: CurrentUser) -> RunState:
         run.html = point.html
         run.undo = None
 
-    with guard.run_lock(run_id):
-        return store.mutate_run(run_id, apply)
+    return store.mutate_run(run_id, apply)
 
 
 @router.post("/{run_id}/job/cancel", response_model=RunState)

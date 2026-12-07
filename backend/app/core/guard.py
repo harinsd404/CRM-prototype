@@ -10,8 +10,6 @@ import tempfile
 import threading
 import time
 from collections import defaultdict, deque
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
@@ -19,32 +17,10 @@ from fastapi import HTTPException
 
 from app.config import settings
 
-_busy_runs: set[str] = set()
 _generate_times: defaultdict[int | None, deque[float]] = defaultdict(deque)  # 사용자별 (user_id를 안 넘기면 None 하나로 공용)
 _rate_lock = threading.Lock()
 _usage_lock = threading.Lock()
 logger = logging.getLogger(__name__)
-
-
-def lock_run(run_id: str) -> None:
-    """한 실행에서는 생성을 한 번에 하나만. 동시에 두 개가 돌면 호출이 두 배가 되고 진행 상태도 서로 덮어쓴다.
-    백그라운드 작업은 요청이 끝난 뒤에도 돌므로 작업이 끝날 때 unlock_run으로 푼다."""
-    if run_id in _busy_runs:
-        raise HTTPException(409, "이 실행은 이미 생성 중입니다. 끝난 뒤 다시 시도해 주세요.")
-    _busy_runs.add(run_id)
-
-
-def unlock_run(run_id: str) -> None:
-    _busy_runs.discard(run_id)
-
-
-@contextmanager
-def run_lock(run_id: str) -> Iterator[None]:
-    lock_run(run_id)
-    try:
-        yield
-    finally:
-        unlock_run(run_id)
 
 
 def check_generate_rate(user_id: int | None = None) -> None:
