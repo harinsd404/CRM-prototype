@@ -47,5 +47,5 @@ def logout(request: Request, response: Response) -> dict[str, bool]:
 
 
 @router.get("/me", response_model=Me)
-def me(user: CurrentUser) -> Me:
+def get_me(user: CurrentUser) -> Me:
     return Me(username=user.username)

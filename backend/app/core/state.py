@@ -10,6 +10,7 @@ from app.core.seed import FOLD_TEMPLATE
 
 # 단계 순서. 각 단계는 바로 앞 단계에서 선택된 안을 입력으로 받는다.
 STEP_ORDER = ("pod", "copy", "image")
+StepName = Literal["pod", "copy", "image"]
 
 # 안을 하나만 고르는 단계(POD, 카피)의 슬롯 이름. 이미지 단계는 Pod 이름을 슬롯으로 쓴다.
 MAIN_SLOT = "main"
@@ -204,8 +205,9 @@ class Job(BaseModel):
 
     id: str
     kind: Literal["generate", "revise"]
-    step: str
+    step: StepName
     slot: str | None = None
+    slots: list[str] | None = None
     started_at: datetime
     error: str | None = None  # 끝내 실패한 이유. 성공하면 job 자체가 None이 된다
     # 시작할 때 앞 단계에서 고른 안(고친 내용 포함)의 지문. 저장하기 전에 다시 계산해 다르면 옛 전제로 만든 결과라 버린다
@@ -227,7 +229,7 @@ class ImageAdjust(BaseModel):
 class UndoPoint(BaseModel):
     job_id: str
     kind: Literal["generate", "revise"]
-    step: str
+    step: StepName
     slot: str | None = None
     steps: dict[str, StepState]
     html: str | None = None

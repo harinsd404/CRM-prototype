@@ -6,7 +6,8 @@ from pydantic import BaseModel
 from app.api.auth import current_user
 from app.config import settings
 from app.core.domain import MAX_EXTRA_PRODUCT_IMAGES
-from app.core.image_check import ImageCheck, check_product_images
+from app.core.image_check import ImageCheck
+from app.core.image_check import check_product_images as check_images
 from app.core.profile import FOLD_PROFILE, ProductProfile, uses_fold_photos
 from app.core.store import default_product_image
 
@@ -47,9 +48,9 @@ class CheckRequest(BaseModel):
 
 
 @router.post("/product-images/check", response_model=ImageCheck)
-def check(body: CheckRequest) -> ImageCheck:
+def check_product_images(body: CheckRequest) -> ImageCheck:
     """입력 화면에서 고른 제품 사진의 해상도·장 수·필수 자리를 검사한다 (경고만, 막지는 않는다)."""
-    return check_product_images(
+    return check_images(
         body.product_images,
         body.extra_product_images[:MAX_EXTRA_PRODUCT_IMAGES],
         body.profile or FOLD_PROFILE,
@@ -58,7 +59,7 @@ def check(body: CheckRequest) -> ImageCheck:
 
 
 @router.post("/uploads", response_model=Upload)
-async def upload(request: Request) -> Upload:
+async def upload_image(request: Request) -> Upload:
     """사진 파일을 body 그대로 받는다 (multipart 의존성 없이). Content-Type으로 형식을 정한다."""
     content_type = request.headers.get("content-type", "").split(";")[0].strip()
     if content_type not in _UPLOAD_TYPES:

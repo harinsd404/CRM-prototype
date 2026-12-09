@@ -82,7 +82,7 @@ class StatusRequest(BaseModel):
 
 
 @router.patch("/feedback/{feedback_id}", response_model=dict)
-def update_status(feedback_id: int, body: StatusRequest, user: CurrentUser) -> dict:
+def update_feedback_status(feedback_id: int, body: StatusRequest, user: CurrentUser) -> dict:
     """반영함(applied) / 보류(dismissed) / 다시 열기(open). 템플릿을 함께 쓰므로 누구나 바꿀 수 있다."""
     if not feedback.set_status(feedback_id, body.status):
         raise HTTPException(404, "피드백을 찾을 수 없습니다.")
@@ -90,7 +90,7 @@ def update_status(feedback_id: int, body: StatusRequest, user: CurrentUser) -> d
 
 
 @router.delete("/feedback/{feedback_id}", response_model=dict)
-def delete(feedback_id: int, user: CurrentUser) -> dict:
+def delete_feedback(feedback_id: int, user: CurrentUser) -> dict:
     if not feedback.delete_feedback(feedback_id, user.id):
         raise HTTPException(404, "내가 남긴 피드백만 지울 수 있습니다.")
     return {"ok": True}

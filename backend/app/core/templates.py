@@ -1,6 +1,8 @@
+
 """제품 템플릿 읽기·쓰기. 템플릿은 모든 사용자가 함께 쓴다."""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select
@@ -274,8 +276,8 @@ def template_data_from_run(run: RunState, name: str, base: TemplateOut | None) -
 
 class ProfileVersionOut(BaseModel):
     version: int
-    status: str  # active / archived / proposed / rejected
-    source: str
+    status: Literal["active", "archived", "proposed", "rejected"]
+    source: Literal["seed", "ai", "manual", "feedback", "run"]
     note: str
     feedback_ids: list[int]
     base_version: int | None  # 개선안: 만들 때 쓰던 버전
