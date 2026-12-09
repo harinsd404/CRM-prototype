@@ -1,0 +1,66 @@
+@import "tailwindcss";
+@theme {
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+
+  --color-gray-50: #fafafb;
+  --color-gray-100: #f8f8f9;
+  --color-gray-200: #eef0f2;
+  --color-gray-250: #e6e8ea;
+  --color-gray-300: #dddee3;
+  --color-gray-350: #bbbcc2;
+  --color-gray-450: #9497a0;
+  --color-gray-400: #6e717a;
+  --color-gray-500: #62656e;
+  --color-gray-600: #595b66;
+  --color-gray-700: #4c4f58;
+  --color-gray-750: #414550;
+  --color-gray-800: #373b44;
+  --color-gray-850: #292c35;
+  --color-gray-900: #21242c;
+
+  --color-ink: #1e2e3d;
+
+  --color-primary: #1868d0;
+  --color-primary-hover: #1457b0;
+  --color-primary-pressed: #104a96;
+  --color-primary-soft: #e6f1ff;
+
+  --color-danger: #c9302c;
+  --color-danger-strong: #c62828;
+  --color-danger-hover: #a51d1a;
+  --color-danger-soft: #fee8e7;
+
+  --color-success: #18803a;
+  --color-success-soft: #ecf8ec;
+
+  --color-warning: #a15c00;
+  --color-warning-soft: #fff4e0;
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-gray-250);
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--color-gray-50);
+    color: var(--color-gray-900);
+  }
+
+  input:focus,
+  textarea:focus,
+  select:focus {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -1px;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}

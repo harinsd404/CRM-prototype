@@ -144,3 +144,41 @@ def test_changed_basis_discards_result(client, held_copy):
         time.sleep(0.05)
     assert job is not None and "앞 단계 선택이 바뀌었습니다" in job["error"]
     assert client.get(f"/api/runs/{run_id}").json()["steps"]["copy"]["slots"] == {}
+
+
+def test_generate_image_slots_in_one_job(client):
+    run_id = client.post("/api/runs", json=fold_input()).json()["id"]
+    generate(client, run_id, "pod")
+    run = select(client, run_id, "pod")
+    order = [item["pod"] for item in run["steps"]["pod"]["slots"]["main"]["options"][0]["content"]["items"]]
+    generate(client, run_id, "copy")
+    select(client, run_id, "copy")
+
+    r = client.post(f"/api/runs/{run_id}/steps/image/generate", json={"slots": order[:2]})
+    assert r.status_code == 200, r.text
+    assert r.json()["job"]["slot"] is None
+    assert r.json()["job"]["slots"] == order[:2]
+    run = wait_job(client, run_id)
+    assert set(run["steps"]["image"]["slots"]) == set(order[:2])
+
+    r = client.post(f"/api/runs/{run_id}/steps/image/generate", json={"slots": order[2:]})
+    assert r.json()["undo"] is None
+    run = wait_job(client, run_id)
+    assert set(run["steps"]["image"]["slots"]) == set(order)
+
+    r = client.post(f"/api/runs/{run_id}/steps/image/generate", json={})
+    assert r.json()["undo"]["step"] == "image"
+    wait_job(client, run_id)
+
+    r = client.post(f"/api/runs/{run_id}/steps/image/generate", json={"slots": ["없는 Pod"]})
+    assert r.status_code == 400
+    r = client.post(f"/api/runs/{run_id}/steps/copy/generate", json={"slots": ["main", "other"]})
+    assert r.status_code == 400
+
+
+def test_openapi_types_steps(client):
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+    assert schemas["RunState"]["properties"]["steps"] == {"$ref": "#/components/schemas/RunSteps"}
+    assert set(schemas["RunSteps"]["properties"]) == {"pod", "copy", "image"}
+    assert "html" in schemas["RunState"]["required"]
+    assert "target_scene" not in schemas["PodCopy"]["required"]

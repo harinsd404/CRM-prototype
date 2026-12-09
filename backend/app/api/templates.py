@@ -69,7 +69,7 @@ def _template_or_404(template_id: int) -> TemplateOut:
 
 
 @router.get("/{template_id}/profile/versions", response_model=list[ProfileVersionOut])
-def profile_versions(template_id: int, user: CurrentUser) -> list[ProfileVersionOut]:
+def list_profile_versions(template_id: int, user: CurrentUser) -> list[ProfileVersionOut]:
     _template_or_404(template_id)
     return templates.list_profile_versions(template_id)
 
@@ -118,7 +118,7 @@ async def propose_profile(template_id: int, user: CurrentUser) -> ProfileVersion
 
 
 @router.post("/{template_id}/profile/versions/{version}/activate", response_model=ProfileVersionOut)
-def activate(template_id: int, version: int, user: CurrentUser) -> ProfileVersionOut:
+def activate_profile_version(template_id: int, version: int, user: CurrentUser) -> ProfileVersionOut:
     """개선안 승인 또는 예전 버전으로 되돌리기. 개선안을 승인하면 반영한 피드백을 '반영함'으로 바꾼다."""
     _template_or_404(template_id)
     try:
@@ -133,7 +133,7 @@ def activate(template_id: int, version: int, user: CurrentUser) -> ProfileVersio
 
 
 @router.post("/{template_id}/profile/versions/{version}/reject", response_model=dict)
-def reject(template_id: int, version: int, user: CurrentUser) -> dict:
+def reject_profile_version(template_id: int, version: int, user: CurrentUser) -> dict:
     if not templates.reject_version(template_id, version):
         raise HTTPException(400, "거절할 수 있는 개선안이 아닙니다.")
     return {"ok": True}

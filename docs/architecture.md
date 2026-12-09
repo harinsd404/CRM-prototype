@@ -1,6 +1,6 @@
 # 구조와 설계 원칙
 
-구조, 설계 결정, 기술 선택 이유를 한곳에 모은 문서다. 프론트는 v1(React + Vite, `frontend/`)에서 v2(Next.js + FSD, `web/`)로 옮기는 중이며, 이 문서는 v2 구조를 기준으로 쓰고 v1과 다른 곳은 따로 적는다.
+구조, 설계 결정, 기술 선택 이유를 한곳에 모은 문서다. 프론트는 Next.js + FSD(`web/`)다. v1(React + Vite, `frontend/`)은 #94에서 옮기고 지웠다.
 흐름 그림은 [flow.md](flow.md), 데이터 구조는 [data-format.md](data-format.md), 처음 계획과 과제 제출본은 [archive/](archive/).
 
 ## 1. 설계 원칙
@@ -23,11 +23,11 @@
 ```
 브라우저 → Cloudflare (ptk-d2a.insert.team/park)
         → LXC ptkorea-d2
-           ├─ crm-web.service  Next.js 서버 :3000 (standalone, basePath /park)
-           │    ├─ middleware    로그인 확인 → 화면을 그리기 전에 /login으로
+           ├─ crm-web.service  Next.js 서버 :7777 (standalone, basePath /park)
+           │    ├─ proxy.ts      세션 쿠키 확인 → 없으면 화면을 그리기 전에 /login으로
            │    ├─ 서버 컴포넌트  첫 데이터를 서버에서 받아 Query 캐시로 넘김
-           │    └─ rewrite       /park/api/* → 127.0.0.1:7777
-           └─ crm.service      FastAPI :7777 (127.0.0.1에만 열림, 워커 1개)
+           │    └─ rewrite       /park/api/* → 127.0.0.1:8000
+           └─ crm.service      FastAPI :8000 (127.0.0.1에만 열림, 워커 1개)
                 ├─ /api            auth · runs · templates · feedback · profiles · product-pages · product-images · files
                 ├─ data/app.db     SQLite (users · sessions · runs · templates · profile_versions · feedback)
                 └─ data/runs/{id}/ 이미지 · html_input.json, data/uploads 올린 사진
@@ -35,11 +35,13 @@
 ```
 
 - 브라우저는 Next.js 하나만 본다. `/api`도 같은 출처라 세션 쿠키를 그대로 쓰고, FastAPI는 밖에 열지 않는다.
-- 진행 상황 스트림(SSE)도 rewrite로 그대로 통과시킨다 (응답 버퍼링 끔).
+- 생성 진행은 작업이 도는 동안만 2초마다 실행을 다시 읽어 보여 준다. SSE(#48)로 바꾸면 rewrite로 그대로 통과시킨다.
+- 이미지 단계의 "전체 다시 생성"·"남은 Pod 생성"은 서버 작업 하나다 (`generate` 본문 `slots`). v1처럼 화면이 Pod마다 요청을 이어 보내거나 대기열을 두지 않는다. 작업이 도는 동안 다른 생성·수정 버튼은 막히고, 선택·그대로 쓰기는 된다.
 - 화면은 서버 상태를 따로 복제하지 않는다. API가 실행 전체 상태(`RunState`)를 돌려주고, TanStack Query 캐시가 유일한 사본이다.
 - 생성·수정은 백그라운드 작업이다. 요청은 바로 응답하고, 화면은 끝날 때까지 실행을 다시 읽는다 (Cloudflare 100초 제한 대응).
 - 실행 저장은 `version` 낙관적 잠금, 작업 잠금은 `run.job` 하나로 관리한다.
-- v1은 Next.js 서버 없이 FastAPI(`0.0.0.0:7777`)가 `frontend/dist`를 같이 내보낸다. 배포·운영 명령은 [setup.md](setup.md) 6절.
+- Cloudflare는 전과 같이 7777을 본다. 화면 서버가 그 포트를 이어받고 FastAPI는 안쪽 8000으로 옮겼다. 배포·운영 명령은 [setup.md](setup.md) 6절.
+- 세션이 실제로 유효한지는 `(main)/layout.tsx`가 서버에서 `/api/auth/me`로 확인한다 (401이면 `/login`). `proxy.ts`는 쿠키가 있는지만 본다.
 
 ## 3. 프론트 구조 (FSD)
 
@@ -69,19 +71,20 @@
 
 - Next.js `app/`은 프로젝트 루트에 두고 `page.tsx`, `layout.tsx`, `loading.tsx`, `error.tsx`만 넣는다. 각 파일은 `src/pages`의 화면을 가져와 보여 준다.
 - 루트에 빈 `pages/` 폴더(README만)를 두어 Next.js가 `src/pages`를 Pages Router로 읽지 않게 한다.
-- `middleware.ts`는 루트에 둔다.
+- `proxy.ts`(Next.js 16에서 `middleware.ts`가 바뀐 이름)는 루트에 둔다.
+- 루트 `pages/`가 있으면 Next.js가 `usePathname`·`useSearchParams`를 null 가능 타입으로 준다. 그래서 `shared/lib`의 같은 이름 함수(빈 값으로 바꿈)를 쓴다.
 
 ### 3-3. 라우팅
 
 | 경로 | 화면 (`src/pages`) | Next.js 기능 |
 |---|---|---|
-| `/login` | `login` | middleware가 로그인 안 한 요청을 보냄 |
+| `/login` | `login` | `proxy.ts`가 로그인 안 한 요청을 보냄. 로그인 뒤 `?next=`로 돌아감 |
 | `/runs` | `run-list` | 서버 컴포넌트에서 목록을 미리 받음 |
-| `/runs/[id]/(pod\|copy\|image)` | `run-step` | `runs/[id]/layout.tsx`가 스텝퍼·공통 틀을 유지, `loading`/`error`는 단계마다 |
-| `/runs/[id]/final` | `run-final` | |
-| `/runs/[id]/@preview` | `preview-pane` widget | 병렬 라우트: 작업 영역과 미리보기를 나란히, 따로 로딩·오류 처리 |
-| `/runs/[id]/(.)images/[pod]` | 이미지 크게 보기 | 가로채는 라우트: 모달에도 주소가 생겨 새로고침·공유 가능 |
-| `/templates`, `/feedback` | `templates`, `feedback` | |
+| `/runs/new` | `run-new` | `?from=<실행 id>`면 그 입력을 채움, `&persona=clear`면 페르소나만 비움 |
+| `/runs/[id]` | `run-detail` | ①②③ 단계 패널, ④ 미리보기·편집, 하단, 피드백 패널. 단계 위치는 `#step-…` |
+| `/templates`, `/feedback` | `templates`, `feedback` | 고른 템플릿·필터를 검색 파라미터에 둔다 |
+
+단계별 경로(`/runs/[id]/(pod|copy|image|final)`), 병렬 라우트 `@preview`, 가로채는 라우트(이미지 크게 보기)는 #53 작업 화면 개편에서 나눈다. 이전 단계에서는 v1처럼 한 화면에 둔다.
 
 ### 3-4. 데이터 흐름
 
@@ -95,7 +98,7 @@ FastAPI OpenAPI 스키마 ──(Orval, 빌드 전 생성)──→ shared/api: 
 클라이언트 컴포넌트 (features · widgets)
   useQuery / useMutation (생성된 훅) → 같은 캐시를 이어받아 바로 그림
   mutation 성공 → 응답의 RunState로 캐시 갱신 (setQueryData)
-  생성 중 → SSE(EventSource) 이벤트로 캐시 갱신
+  생성 중 → 2초마다 실행을 다시 읽음 (useRun refetchInterval, run.job이 돌 때만)
 ```
 
 - **Query 키·캐시 갱신 규칙은 `entities`에** 둔다 (예: `entities/run`이 실행 키와 `RunState` 갱신 함수를 가진다). features는 그 함수를 불러 쓴다.
@@ -110,16 +113,18 @@ web/
   app/                       Next.js 라우팅만
     layout.tsx  login/  runs/  templates/  feedback/
     runs/[id]/  layout.tsx  @preview/  (.)images/[pod]/  pod/ copy/ image/ final/
-  middleware.ts
+  proxy.ts
   pages/README.md            비워 둠 (Pages Router 방지)
   src/
     app/       providers/ styles/
-    pages/     login/ run-list/ run-step/ run-final/ templates/ feedback/
-    widgets/   step-panel/ stepper/ preview-pane/ page-editor/ run-list-table/ input-form/
-    features/  select-option/ revise-request/ regenerate/ edit-copy/ edit-pod-order/
-               import-product-page/ generate-profile/ approve-proposal/ crop-image/ leave-feedback/ auth/
-    entities/  run/ pod/ copy/ image/ template/ profile/ feedback/
-    shared/    api/(generated/, client.ts) ui/ lib/ config/
+    pages/     login/ run-list/ run-new/ run-detail/ templates/ feedback/
+    widgets/   app-header/ run-list-table/ input-form/ step-panel/ stepper/ preview-pane/ run-footer/
+               feedback-panel/ template-profile/ feedback-board/
+    features/  auth/ manage-run/ create-run/ import-product-page/ generate-profile/ generate-step/ select-option/
+               revise-request/ edit-pod-order/ keep-image/ control-job/ edit-page/ save-template/ leave-feedback/
+               edit-profile/ approve-proposal/ restore-profile-version/ update-feedback-status/
+    entities/  run/ pod/ copy/ image/ profile/ feedback/
+    shared/    api/(generated/, client.ts) server/ ui/ lib/ config/ test/
   orval.config.ts
   next.config.ts             basePath, output: "standalone", rewrites
 ```
@@ -130,8 +135,8 @@ web/
 
 | 구분 | 선택 | 이유 |
 |---|---|---|
-| 프레임워크 | Next.js (App Router, Node 서버 `standalone`) | 파일 기반 라우팅·레이아웃·병렬/가로채는 라우트, middleware 로그인 확인, 서버 컴포넌트에서 첫 데이터 미리 받기, rewrite로 API 같은 출처 |
-| 언어 | TypeScript | |
+| 프레임워크 | Next.js 16 (App Router, Node 서버 `standalone`) | 파일 기반 라우팅·레이아웃·병렬/가로채는 라우트, `proxy.ts` 로그인 확인, 서버 컴포넌트에서 첫 데이터 미리 받기, rewrite로 API 같은 출처 |
+| 언어 | TypeScript 7 | 타입 검사는 `pnpm typecheck`(`next typegen` + `tsc`)가 맡는다. `next build`의 검사는 TS 7 API를 아직 못 써서 끈다(`typescript.ignoreBuildErrors`) |
 | 스타일 | Tailwind CSS v4 | 빌드 시 CSS 생성, 런타임 비용 없음. 디자인 토큰을 CSS 변수로 |
 | 서버 상태 | TanStack Query | 다시 불러오기, 늦은 응답 무시, 생성 중 다시 읽기, 서버 미리 받기(Hydration)를 한 곳에서 |
 | HTTP | axios | 인스턴스 하나에 basePath·쿠키·오류 변환을 모음. 서버·클라이언트 공용 |
@@ -162,7 +167,7 @@ web/
 | HTML 조립 | Jinja2 | "조립은 코드" 원칙 |
 | 저장 | SQLite(`app.db`, WAL) + 실행별 파일 폴더 | 계정·공유 템플릿·피드백이 생기며 JSON 파일에서 옮김. 서버 하나라 별도 DB 서버가 필요 없음 |
 | 배포 | Proxmox LXC + systemd(`crm`, `crm-web`) + Cloudflare | 사내 서버 하나, `infra/deploy.sh` 한 번으로 갱신 |
-| 테스트·CI | pytest(mock 전체 흐름), GitHub Actions(backend·frontend·security) | 프롬프트·구조를 바꿔도 흐름이 깨지지 않는지 확인 |
+| 테스트·CI | pytest(mock 전체 흐름), GitHub Actions(backend·web·security) | 프롬프트·구조를 바꿔도 흐름이 깨지지 않는지 확인 |
 | 품질 평가 | `backend/eval` (골든 입력 8개) | 프롬프트·제품 규칙 변경 전후를 숫자로 비교 |
 
 ### 4-3. 모델을 정하기까지
@@ -233,8 +238,7 @@ backend/
   eval/         골든 입력·지표·LLM 심사·비교
   tests/        pytest
   data/         app.db · runs/ · uploads/ · usage.json (git 제외)
-web/            v2 프론트 (Next.js + FSD, 3절)
-frontend/       v1 프론트 (React + Vite). web/이 기능을 다 갖추면 지운다
+web/            프론트 (Next.js + FSD, 3절)
 infra/          deploy.sh, llm/(vLLM, 보류)
 docs/
 ```

@@ -2,10 +2,10 @@ name: backend
 
 on:
   pull_request:
-    paths: ["backend/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "web/openapi.json", ".github/workflows/backend.yml"]
   push:
     branches: [main]
-    paths: ["backend/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "web/openapi.json", ".github/workflows/backend.yml"]
 
 permissions:
   contents: read
@@ -35,6 +35,8 @@ jobs:
         run: uv run ruff check .
       - name: pytest
         run: uv run pytest
+      - name: openapi.json이 백엔드와 같은지
+        run: uv run python scripts/export_openapi.py --check
       - name: pyright
         # 구조화 출력 타입(BaseModel → 단계별 모델) 오류가 남아 있어 아직 막지 않는다. #50 타입화 뒤 막는다
         continue-on-error: true

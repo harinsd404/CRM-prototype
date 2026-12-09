@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, feedback, files, product_images, product_pages, profiles, runs, templates
+from app.api import auth, feedback, files, openapi, product_images, product_pages, profiles, runs, templates
 from app.config import BACKEND_DIR, settings
 from app.core import store
 from app.core.auth import SESSION_COOKIE, user_from_token
@@ -15,7 +15,7 @@ settings.upload_dir.mkdir(parents=True, exist_ok=True)
 init_db()
 store.clear_unfinished_jobs()
 
-app = FastAPI(title="CRM 시안 생성 프로토타입")
+app = FastAPI(title="PTK CRM Studio", generate_unique_id_function=lambda route: route.name)
 
 
 @app.exception_handler(store.RunConflict)
@@ -77,6 +77,7 @@ app.include_router(files.router, prefix="/api")
 app.mount("/api/uploads", StaticFiles(directory=settings.upload_dir), name="uploads")
 # 시안 HTML이 쓰는 폰트 등: /api/assets/fonts/SamsungOne-400.woff2
 app.mount("/api/assets", StaticFiles(directory=BACKEND_DIR / "assets"), name="assets")
+openapi.install(app)
 
 
 @app.get("/api/health")
@@ -90,8 +91,3 @@ def health() -> dict[str, str]:
         "images_today": f"{images_used_today()}/{settings.image_daily_limit}",
     }
 
-
-# 배포: 빌드된 프론트(frontend/dist)가 있으면 같은 포트의 / 에서 서빙한다. /api 라우트보다 뒤에 둬야 한다
-FRONTEND_DIST = BACKEND_DIR.parent / "frontend" / "dist"
-if FRONTEND_DIST.is_dir():
-    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")

@@ -14,8 +14,10 @@ from app.steps.product_page import (
     PageImportRequest,
     PageImportResult,
     download_image,
-    import_product_page,
     page_client,
+)
+from app.steps.product_page import (
+    import_product_page as fetch_product_page,
 )
 
 logger = logging.getLogger(__name__)
@@ -26,11 +28,11 @@ MAX_IMPORT_IMAGES = 10
 
 
 @router.post("/import", response_model=PageImportResult)
-async def import_page(body: PageImportRequest, user: CurrentUser) -> PageImportResult:
+async def import_product_page(body: PageImportRequest, user: CurrentUser) -> PageImportResult:
     """삼성닷컴 제품 페이지에서 제품명·컬러·Pod별 스펙(AI가 정리)과 제품 사진 후보를 가져온다. 입력 화면에 채우기 전 미리보기."""
     guard.check_generate_rate(user.id)
     try:
-        return await import_product_page(body)
+        return await fetch_product_page(body)
     except PageError as e:
         raise HTTPException(400, str(e)) from e
     except Exception as e:
@@ -49,7 +51,7 @@ class ImportedImage(BaseModel):
 
 
 @router.post("/images", response_model=list[ImportedImage])
-async def import_images(body: ImageImportRequest, user: CurrentUser) -> list[ImportedImage]:
+async def import_page_images(body: ImageImportRequest, user: CurrentUser) -> list[ImportedImage]:
     """고른 사진 후보(images.samsung.com)를 받아 올린 사진으로 저장한다. 직접 올린 사진과 똑같이 쓴다."""
     out: list[ImportedImage] = []
     async with page_client() as client:

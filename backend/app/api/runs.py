@@ -22,7 +22,7 @@ from app.core.db import User
 from app.core.domain import LAYOUT_RATIOS, NO_SAFE_ZONE
 from app.core.feedback import FeedbackIn, add_feedback
 from app.core.render import build_html_input, render_crm
-from app.core.state import MAIN_SLOT, STEP_ORDER, ImageAdjust, Job, Option, RunInput, RunState, SlotState, UndoPoint
+from app.core.state import MAIN_SLOT, STEP_ORDER, ImageAdjust, Job, Option, RunInput, RunState, SlotState, StepName, UndoPoint
 from app.core.templates import ProfileConflict, TemplateNameTaken, TemplateOut, get_template
 from app.steps import STEPS, Step
 from app.steps.copy import CopyOption, CopyStep
@@ -34,6 +34,7 @@ router = APIRouter(prefix="/runs", tags=["runs"])
 
 class GenerateRequest(BaseModel):
     feedback: str | None = Field(None, max_length=500)  # 사람의 수정 요청. 있으면 모든 안에 반영한다
+    slots: list[str] | None = None
 
 
 class ReviseRequest(BaseModel):
@@ -81,7 +82,7 @@ class RunSummary(BaseModel):
     persona: str
     mood: str
     product_name: str
-    completed_steps: list[str]  # 선택까지 끝낸 단계
+    completed_steps: list[StepName]  # 선택까지 끝낸 단계
     has_html: bool  # ④ 시안을 조립했는지
     input: RunInput  # "이 입력으로 새로 만들기"에 쓴다
     name: str | None = None
@@ -216,10 +217,15 @@ async def generate_step(
         raise HTTPException(400, f"먼저 '{previous}' 단계에서 안을 선택해야 합니다.")
 
     all_slots = step.slots(run)
-    if slot is not None and slot not in all_slots:
-        raise HTTPException(400, f"'{step_name}' 단계에 없는 슬롯입니다: {slot} (가능: {', '.join(all_slots)})")
+    requested = body.slots if body and body.slots else ([slot] if slot is not None else None)
+    if requested and len(requested) > 1 and step_name != "image":
+        raise HTTPException(400, "여러 슬롯을 한 번에 만드는 것은 이미지 단계만 됩니다.")
+    for name in requested or []:
+        if name not in all_slots:
+            raise HTTPException(400, f"'{step_name}' 단계에 없는 슬롯입니다: {name} (가능: {', '.join(all_slots)})")
 
-    slots = [slot] if slot else all_slots
+    slots = list(dict.fromkeys(requested)) if requested else all_slots
+    slot = slots[0] if requested and len(slots) == 1 else None
     guard.check_generate_rate(user.id)
     if step_name == "image":
         guard.check_image_budget(len(slots) * settings.num_options)
@@ -286,11 +292,12 @@ def _start_job(
     slot: str | None,
     work: Callable[[], Awaitable[None]],
     on_start: Callable[[RunState], None] | None = None,
+    targets: list[str] | None = None,
 ) -> RunState:
     """검사가 끝난 생성·수정을 백그라운드 작업으로 돌리고 바로 응답한다 (Cloudflare 100초 제한).
     작업은 실행 상태의 job에 기록되고, 끝나면 결과를 저장하며 job을 지운다. 실패하면 job.error를 남긴다.
-    화면은 실행을 다시 읽어 job이 끝날 때까지 기다린다 (frontend api.ts waitForJob)."""
-    job = Job(id=uuid4().hex[:8], kind=kind, step=step_name, slot=slot, started_at=datetime.now())
+    화면은 작업이 도는 동안 실행을 다시 읽어 끝을 기다린다 (web entities/run useRun)."""
+    job = Job(id=uuid4().hex[:8], kind=kind, step=step_name, slot=slot, slots=targets, started_at=datetime.now())
 
     def begin(fresh: RunState) -> None:
         # 작업 잠금은 run.job 하나다. mutate_run 안에서 확인하고 넣으므로 동시에 두 요청이 와도 하나만 들어간다
@@ -299,7 +306,8 @@ def _start_job(
         job.basis = _basis(fresh, step_name)
         fresh.job = job
         slots = fresh.steps[step_name].slots
-        replaces = kind == "revise" or (slot in slots if slot else bool(slots))
+        replacing = [slot] if slot else targets
+        replaces = kind == "revise" or (any(s in slots for s in replacing) if replacing else bool(slots))
         fresh.undo = (
             UndoPoint(
                 job_id=job.id,
@@ -455,7 +463,9 @@ def _start_image_job(step: Step, run: RunState, slots: list[str], feedback: str 
 
         store.mutate_run(run.id, finish)
 
-    return _start_job(run.id, "generate", "image", slots[0] if len(slots) == 1 else None, work, on_start=start)
+    return _start_job(
+        run.id, "generate", "image", slots[0] if len(slots) == 1 else None, work, on_start=start, targets=slots
+    )
 
 
 @router.post("/{run_id}/steps/{step_name}/select", response_model=RunState)
@@ -656,7 +666,7 @@ def keep_image(run_id: str, slot: str, user: CurrentUser) -> RunState:
 
 
 @router.post("/{run_id}/render", response_model=RunState)
-def render(run_id: str, user: CurrentUser) -> RunState:
+def render_run(run_id: str, user: CurrentUser) -> RunState:
     _get_run(run_id, user)  # 권한 확인
 
     def apply(run: RunState) -> None:
@@ -675,7 +685,7 @@ def _with_base(html: str) -> str:
 
 
 @router.get("/{run_id}/preview", response_class=HTMLResponse)
-def preview(run_id: str, user: CurrentUser) -> str:
+def preview_html(run_id: str, user: CurrentUser) -> str:
     run = _get_run(run_id, user)
     if run.html is None:
         raise HTTPException(404, "아직 조립된 시안이 없습니다.")
@@ -785,7 +795,7 @@ _FONTS_DIR = Path(__file__).resolve().parents[2] / "assets" / "fonts"
 
 
 @router.get("/{run_id}/download")
-def download(run_id: str, user: CurrentUser) -> Response:
+def download_zip(run_id: str, user: CurrentUser) -> Response:
     """최종 시안을 ZIP으로 내려받는다. 서버 없이 열리도록 이미지·폰트 주소를 ZIP 안의 상대 경로로 바꾼다."""
     run = _get_run(run_id, user)
     if run.html is None:
