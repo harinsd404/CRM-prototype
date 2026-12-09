@@ -24,12 +24,12 @@ AI는 회사 GCP의 **Vertex AI Gemini**만 쓴다 (외부 LLM API 사용 불가
 
 | 구분 | 스택 |
 |---|---|
-| 프론트 (v2, `web/`) | Next.js (App Router) · TypeScript · Tailwind CSS v4 · TanStack Query · axios · Orval · Vitest, 구조는 FSD |
+| 프론트 (`web/`) | Next.js 16 (App Router) · TypeScript · Tailwind CSS v4 · TanStack Query · axios · Orval · Vitest, 구조는 FSD |
 | 백엔드 | FastAPI · uv · LangChain · Jinja2 · SQLite |
 | AI | Vertex AI Gemini (텍스트 `gemini-3.5-flash`, 이미지 `gemini-3.1-flash-image`) |
 | 운영 | Proxmox LXC · systemd · Cloudflare · GitHub Actions |
 
-v1 프론트(`frontend/`, React + Vite)는 v2로 옮기는 중이다. 구조와 선택 이유는 [docs/architecture.md](docs/architecture.md).
+v1 프론트(React + Vite)는 #94에서 `web/`으로 옮겼다. 구조와 선택 이유는 [docs/architecture.md](docs/architecture.md).
 
 ## 빠른 시작 (모델 없이)
 
@@ -40,8 +40,8 @@ cp .env.example .env      # 처음 한 번 (LLM_PROVIDER=mock, IMAGE_PROVIDER=pl
 uv run python scripts/add_user.py <아이디> <비밀번호>   # 로그인 계정
 uv run uvicorn app.main:app --reload
 
-# 프론트 (http://localhost:5173)
-cd frontend
+# 프론트 (http://localhost:3000)
+cd web
 pnpm install
 pnpm dev
 ```

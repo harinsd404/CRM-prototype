@@ -19,7 +19,7 @@
 |---|---|---|
 | uv (Python 패키지 관리) | 0.5 이상 | `uv --version` |
 | Python | 3.11 이상 | `python3 --version` (없으면 uv가 알아서 받는다) |
-| Node.js | 20.19 이상 또는 22.12 이상 (Vite 8 요구) | `node --version` |
+| Node.js | 24 이상 | `node --version` |
 | pnpm | 9 이상 | `pnpm --version` |
 | gcloud CLI | B 모드만 | `gcloud --version` |
 
@@ -68,7 +68,7 @@ cd backend && cp .env.example .env
 ```text
 ptk-crm-studio/   (ZIP이면 CRM-prototype/)
 ├── backend/    FastAPI 서버 (포트 8000)
-├── frontend/   React 화면 (포트 5173)
+├── web/        Next.js 화면 (포트 3000)
 └── docs/       문서
 ```
 
@@ -120,14 +120,15 @@ uv run python scripts/import_runs.py <아이디>
 ### 3-3. 프론트 (터미널 2)
 
 ```bash
-cd frontend
+cd web
 pnpm install
 pnpm dev
 ```
 
 - `pnpm install`은 처음 한 번만.
-- `Local: http://localhost:5173/`이 보이면 브라우저로 연다.
-- 화면의 `/api` 요청은 Vite가 8000번 백엔드로 넘긴다(`vite.config.ts`). **백엔드가 먼저 떠 있어야 한다.**
+- `Local: http://localhost:3000`이 보이면 브라우저로 연다. 로그인하지 않았으면 `/login`으로 간다.
+- 화면의 `/api` 요청은 Next.js가 8000번 백엔드로 넘긴다(`next.config.ts` rewrite, `API_ORIGIN`으로 바꿀 수 있다). 서버 컴포넌트도 첫 데이터를 백엔드에서 받으므로 **백엔드가 먼저 떠 있어야 한다.**
+- 백엔드 API를 바꿨으면 타입·요청 함수·Query 훅을 다시 만든다: `cd backend && uv run python scripts/export_openapi.py && cd ../web && pnpm api`
 
 ### 3-4. 화면에서 따라 하기
 
@@ -135,7 +136,7 @@ pnpm dev
 1. **입력**: 제품 템플릿(예: `Galaxy Z Fold`)을 고르면 제품명·컬러·Pod와 스펙·제품 규칙·사진이 채워진다. 새 제품이면 템플릿 없이 제품명·Pod를 적고 **제품 규칙 → 사진으로 AI가 새로 만들기**에 공식 사진을 올린다(AI가 사진 자리와 제품 상태를 정하고 부족한 사진을 경고). Pod는 켜고 끄기·추가·삭제·순서 바꾸기가 된다. 페르소나(예: `쇼핑, 패션`)를 적고 시작한다.
 2. **① Pod 순서 · 레이아웃**: 생성 → 3안 중 하나 선택. "순서 · 레이아웃 직접 바꾸기"로 블록을 끌어 고칠 수도 있다.
 3. **② 카피**: 생성 → 하나 선택. 직접 고치거나 Pod를 골라 AI에게 수정을 요청할 수 있다.
-4. **③ 이미지**: 생성(Pod가 하나씩 차례로 생성됨) → Pod마다 하나씩 선택.
+4. **③ 이미지**: 생성(서버가 Pod를 차례로 만들고, 끝난 이미지부터 화면에 나온다) → Pod마다 하나씩 선택.
 5. **④ 조립**: 미리보기 확인 → 맨 아래 **저장하기**로 ZIP을 받는다.
 6. (선택) **피드백**: 실행 화면 아래 피드백 칸에 마음에 들지 않는 부분을 남긴다. 다시 생성·수정 요청도 자동으로 쌓인다. 위쪽 메뉴 **피드백**에서 템플릿별로 모아 보고 반영함/보류로 표시하거나 CSV로 받는다.
 7. (선택) 맨 아래 **템플릿으로 저장**: 제품명·컬러·Pod·제품 사진을 새 템플릿으로 저장하거나 기존 템플릿을 덮어쓴다. 다음에 같은 제품으로 만들 때 불러온다.
@@ -236,9 +237,9 @@ curl http://localhost:8000/api/health
 
 ### 서버 배포·운영 (Proxmox LXC)
 
-배포 서버는 LXC 1003 `ptkorea-d2`의 `/opt/crm`이고, systemd 서비스 `crm`이 7777 포트로 띄운다.
+배포 서버는 LXC 1003 `ptkorea-d2`의 `/opt/crm`이다. systemd 서비스 `crm-web`(Next.js)이 7777 포트로 화면을 띄우고, `crm`(FastAPI)은 `127.0.0.1:8000`에만 열린다. `/park/api`는 Next.js가 FastAPI로 넘긴다.
 밖에서는 Cloudflare를 거쳐 `ptk-d2a.insert.team/park`로 연다 (구성도는 [flow.md](flow.md) 2절).
-`infra/deploy.sh` 하나가 패키지 설치 → `git pull` → `uv sync` → 프론트 빌드 → 서비스 등록·재시작 → 헬스 체크까지 한다.
+`infra/deploy.sh` 하나가 패키지 설치 → `git pull` → `uv sync` → `next build`(standalone) → 서비스 두 개 등록·재시작 → 헬스 체크까지 한다.
 
 **처음 설치** (LXC 안, root)
 
@@ -259,20 +260,20 @@ bash /opt/crm/infra/deploy.sh
 **서비스 다루기**
 
 ```bash
-systemctl status crm            # 상태
-systemctl restart crm           # 다시 켜기 (.env·프롬프트를 고친 뒤)
-systemctl stop crm              # 끄기
-journalctl -u crm -f            # 로그 실시간
-journalctl -u crm -n 100        # 최근 로그 100줄
+systemctl status crm crm-web   # 상태
+systemctl restart crm           # 백엔드 다시 켜기 (.env·프롬프트를 고친 뒤)
+systemctl restart crm-web       # 화면 서버 다시 켜기
+journalctl -u crm -f            # 백엔드 로그 실시간
+journalctl -u crm-web -n 100    # 화면 서버 최근 로그 100줄
 curl -s http://localhost:7777/park/api/health   # 헬스 체크
 ```
 
-- 백엔드가 프론트 빌드 결과(`frontend/dist`)까지 같이 내보내므로 서버에서는 `pnpm dev`를 띄우지 않는다. 프론트를 고쳤으면 `deploy.sh`를 다시 실행해 빌드한다.
+- 서버에서는 `pnpm dev`를 띄우지 않는다. 화면을 고쳤으면 `deploy.sh`를 다시 실행해 빌드한다. `BASE_PATH`는 빌드에 들어가므로 바꾸면 다시 빌드해야 한다.
 - Cloudflare는 응답이 100초를 넘으면 524로 끊는다. 생성·수정은 백그라운드 작업이라 바로 응답하지만(화면이 끝날 때까지 다시 읽음), 그 밖의 오래 걸리는 요청(제품 규칙 생성, 페이지 가져오기, 피드백 개선안)은 아직 요청 안에서 돈다. 서버에서만 524가 나면 그쪽을 의심한다.
 - `systemctl restart crm`을 하면 돌던 생성 작업은 끊긴다. 화면에 "서버가 다시 시작되어 작업이 중단되었습니다"가 뜨면 다시 생성한다.
 - "삼성닷컴 제품 페이지에서 가져오기"는 서버에서 `www.samsung.com`, `images.samsung.com`으로 나가는 접속이 필요하다. 서버에서 확인: `curl -sI https://www.samsung.com/sec/ | head -1`
 
-**포트를 바꿀 때**: `PORT=8080 bash /opt/crm/infra/deploy.sh`
+**포트를 바꿀 때**: `PORT=8080 bash /opt/crm/infra/deploy.sh` (화면 포트), `API_PORT=8001`(백엔드 내부 포트)
 
 ### 시연 대비: 이미지 풀
 
@@ -306,10 +307,11 @@ ollama pull qwen3:8b
 
 `## system` / `## human` 아래가 각각 시스템·사용자 메시지, `{input_data}` 같은 중괄호는 변수다. LLM 프롬프트(`.md`)는 처음 읽은 뒤 메모리에 두므로 고친 뒤에는 백엔드를 다시 켠다. (`image_model.md`와 HTML 템플릿은 매번 다시 읽는다)
 
-### 프론트 빌드 확인
+### 프론트 검사·빌드 확인
 
 ```bash
-cd frontend
+cd web
+pnpm typecheck && pnpm lint && pnpm test
 pnpm build
 ```
 
@@ -321,7 +323,7 @@ pnpm build
 |---|---|
 | 화면에서 모든 요청이 실패, 콘솔에 `ECONNREFUSED` | 백엔드가 꺼져 있다. 3-2를 먼저 실행 |
 | `uv: command not found` | 설치 후 터미널을 새로 열거나 `source ~/.zshrc` |
-| `pnpm dev`에서 Node 버전 오류 | Node 20.19+ 또는 22.12+로 올린다 |
+| `pnpm dev`에서 Node 버전 오류 | Node 24 이상으로 올린다 |
 | `/api/health`의 모드가 바뀌지 않는다 | `.env` 수정 후 백엔드를 다시 켜지 않았다. `.env`가 `backend/` 안에 있는지도 확인 |
 | `DefaultCredentialsError` / 403 | 4-1 인증을 안 했거나 그 계정에 Vertex AI 권한이 없다. `GOOGLE_CLOUD_PROJECT` 값 확인 |
 | 404 `model … not found` | 프로젝트에서 그 모델을 쓸 수 없다. `VERTEX_TEXT_MODEL` / `VERTEX_IMAGE_MODEL`을 위 기본값으로 |

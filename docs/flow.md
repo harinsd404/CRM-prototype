@@ -81,11 +81,11 @@ flowchart TD
 ```mermaid
 flowchart TB
     U(["🟧 사용자 브라우저"]) -- "ptk-d2a.insert.team/park" --> CF["Cloudflare<br/>응답이 100초 넘으면 524<br/>(생성·수정은 백그라운드 작업이라 바로 응답)"]
-    CF -- "/park 경로 그대로 전달" --> APP
+    CF -- "/park 경로 그대로 전달" --> WEB
 
-    subgraph LXC["LXC 1003 ptkorea-d2 (Proxmox insert25) · crm.service :7777"]
-        APP["⬜ FastAPI (uvicorn)<br/>BASE_PATH=/park를 떼고 처리"]
-        APP -- "화면 파일" --> FE["⬜ frontend/dist<br/>React 빌드 결과"]
+    subgraph LXC["LXC 1003 ptkorea-d2 (Proxmox insert25)"]
+        WEB["⬜ Next.js (crm-web.service :7777)<br/>basePath /park · proxy.ts 로그인 확인<br/>서버 컴포넌트가 첫 데이터를 미리 받음"]
+        WEB -- "/park/api/* rewrite" --> APP["⬜ FastAPI (crm.service 127.0.0.1:8000)"]
         APP --> API
         subgraph API["⬜ /api"]
             direction LR

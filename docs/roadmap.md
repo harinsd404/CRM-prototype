@@ -20,11 +20,14 @@ v1(`CRM-prototype`)을 `ptk-crm-studio`로 이름을 바꾸고 같은 레포에�
 - #50 단계별 Option 타입 → OpenAPI 스키마가 정확해야 Orval이 쓸 만한 코드를 만든다
 - #48 이미지 전체 생성을 서버 작업으로 옮기고 SSE로 진행 전달
 
-### 2단계 — 프론트 Next.js + FSD 이전
+### 2단계 — 프론트 Next.js + FSD 이전 (#94)
+
+#94에서 화면 전체를 `web/`으로 옮기고 `frontend/`를 지웠다. 함께 한 것: #50 단계별 Option 타입과 Orval 생성, #51 TanStack Query(라우팅은 App Router), #48 중 이미지 전체 생성을 서버 작업 하나로(SSE는 남음), #52 중 `shared/ui` Button·확인창·토스트. 남은 것: #53 분할 화면·단계별 경로, #55, SSE, 디자인 토큰 정리.
+
 같은 레포에 `web/`으로 새 앱을 만들고, 기능이 다 맞춰지면 `frontend/`를 지운다. 구조는 [architecture.md](architecture.md) 2·3절.
 
 - **스택**: Next.js(App Router, Node 서버 `standalone`) · TypeScript · Tailwind CSS v4 · TanStack Query · axios · Orval · Vitest
-- **배포**: Next.js를 `crm-web` 서비스(:3000)로 띄우고 Cloudflare가 이쪽을 보게 바꾼다. `/park/api`는 rewrite로 FastAPI에 넘기고, FastAPI는 `127.0.0.1`에만 연다. `deploy.sh`에 `next build`와 서비스 등록을 더한다
+- **배포**: Next.js를 `crm-web` 서비스(:7777, Cloudflare가 보던 포트)로 띄운다. `/park/api`는 rewrite로 FastAPI(`127.0.0.1:8000`)에 넘긴다. `deploy.sh`가 `next build`와 두 서비스 등록을 한다
 - 옮기면서 함께 끝내는 이슈
   - #50 OpenAPI 타입 생성 (Orval)
   - #51 TanStack Query (+ 파일 기반 라우팅이 React Router를 대신함)
@@ -32,7 +35,7 @@ v1(`CRM-prototype`)을 `ptk-crm-studio`로 이름을 바꾸고 같은 레포에�
   - #53 작업 화면 개편: 분할 화면(병렬 라우트 `@preview`), 진행 타임라인
   - #55 카피 수정 경로 하나로 통일
 - 옮기는 순서
-  1. 뼈대: `shared/api`(Orval·axios), `app/providers`, basePath·rewrite, middleware 로그인
+  1. 뼈대: `shared/api`(Orval·axios), `app/providers`, basePath·rewrite, `proxy.ts` 로그인
   2. `entities`(run·pod·copy·image) → 실행 목록 → 단계 화면(`widgets/step-panel` + 단계별 features)
   3. 최종 화면·편집기 → 템플릿·제품 규칙·피드백
   4. 배포 전환, `frontend/` 삭제

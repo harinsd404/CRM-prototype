@@ -1,7 +1,7 @@
 # 데이터 형식 정의서
 
 입력 → 각 단계 출력 → 사람의 선택 결과 → 최종 산출물의 형식을 정리한다.
-모든 형식은 백엔드의 Pydantic 모델이 기준이고, 프론트의 `frontend/src/types.ts`가 같은 모양을 따른다.
+모든 형식은 백엔드의 Pydantic 모델이 기준이고, 프론트 타입은 이 모델의 OpenAPI 스키마(`web/openapi.json`)에서 Orval이 만든다 (`web/src/shared/api/generated`).
 예시는 실제 실행 기록(`20261027-091857-365eae`, 타겟 "쇼핑, 패션" · HOT)에서 가져왔다. 흐름은 [flow.md](flow.md).
 
 | 구분 | 형식 | 정의 위치 |
@@ -136,9 +136,10 @@ LLM에는 이 JSON 대신 아래처럼 바꾼 `[입력 데이터]` 블록이 모
 | `job` | `Job` \| null | 서버에서 도는 생성·수정 작업 `{id, kind: generate\|revise, step, slot, started_at, error}`. 끝나면 null, 끝내 실패하면 `error`가 남는다 (다음 작업이 덮어씀). 서버가 재시작되면 돌던 작업은 "중단됨" 오류로 정리된다 (정상 종료 때 작업이 취소되면 그 자리에서 오류·pending 해제·이미지 원래 안 복원, 강제 종료면 다음 시작 때 `clear_unfinished_jobs`) |
 
 **생성·수정은 백그라운드 작업이다.** `POST …/generate`·`POST …/revise`는 검사(선행 단계·슬롯·요청 한도·이미지 한도)만 하고 `job`을 기록한 실행을 바로 돌려준다.
-화면은 `GET /api/runs/{id}`를 2초마다 읽어 `job.id`가 바뀌거나 사라지면 끝, `job.error`가 있으면 실패로 본다 (`frontend/src/api.ts waitForJob`).
+화면은 작업이 도는 동안 `GET /api/runs/{id}`를 2초마다 읽어(TanStack Query `refetchInterval`, `web/src/entities/run`) `job.id`가 바뀌거나 사라지면 끝, `job.error`가 있으면 실패로 본다.
 이미지 한 Pod가 429 대기까지 겹치면 2분을 넘겨, 요청이 끝날 때까지 기다리면 Cloudflare가 100초에서 끊었다(524, 버즈4 프로 QA에서 Pod 7개 중 5개).
 한 실행에 작업은 하나만 돈다 (작업 중 또 생성·수정하면 409). 선택·직접 수정·그대로 쓰기는 작업 중에도 바로 된다.
+이미지 단계는 `slot`(Pod 하나) 대신 본문 `slots`(Pod 여러 개)를 주면 그 Pod들만 한 작업으로 만든다 (예: 아직 만들지 않은 Pod). 둘 다 없으면 모든 Pod.
 
 ```json
 {

@@ -3,7 +3,7 @@
 ## 촬영 전 준비
 
 1. `backend/.env`: `LLM_PROVIDER=vertex`, `IMAGE_PROVIDER=vertex`
-2. 백엔드 `cd backend && uv run uvicorn app.main:app --reload`, 프론트 `cd frontend && pnpm dev`
+2. 백엔드 `cd backend && uv run uvicorn app.main:app --reload`, 프론트 `cd web && pnpm dev`
 3. `curl localhost:8000/api/health`로 모델 이름 확인
 4. 리허설로 한 번 끝까지 돌린 뒤, 잘 나온 이미지를 풀에 저장해 둔다
    `cd backend && uv run python scripts/save_pool.py <run_id>`
