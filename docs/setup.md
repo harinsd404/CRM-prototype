@@ -57,15 +57,16 @@ cd CRM-prototype
 **GitHub에서 받는다면**
 
 ```bash
-git clone https://github.com/harinsd404/CRM-prototype.git
+git clone https://github.com/harinsd404/ptk-crm-studio.git
+cd ptk-crm-studio
 ```
 
 ```bash
-cd CRM-prototype/backend && cp .env.example .env
+cd backend && cp .env.example .env
 ```
 
 ```text
-CRM-prototype/
+ptk-crm-studio/   (ZIP이면 CRM-prototype/)
 ├── backend/    FastAPI 서버 (포트 8000)
 ├── frontend/   React 화면 (포트 5173)
 └── docs/       문서
@@ -242,7 +243,7 @@ curl http://localhost:8000/api/health
 **처음 설치** (LXC 안, root)
 
 ```bash
-git clone https://github.com/harinsd404/CRM-prototype.git /opt/crm
+git clone https://github.com/harinsd404/ptk-crm-studio.git /opt/crm
 BASE_PATH=/park bash /opt/crm/infra/deploy.sh   # BASE_PATH는 처음 한 번만 주면 backend/.env에 저장된다
 ```
 

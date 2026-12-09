@@ -1,6 +1,6 @@
 # 결과물 평가(eval)
 
-프롬프트·프로필을 바꾼 뒤 결과가 좋아졌는지 숫자로 비교한다. 설계: `docs/improvements/ai-output-quality.md` 3장.
+프롬프트·프로필을 바꾼 뒤 결과가 좋아졌는지 숫자로 비교한다. 설계: [docs/archive/review-2026-12/ai-output-quality.md](../../docs/archive/review-2026-12/ai-output-quality.md) 3장.
 
 - `inputs/*.json` — 골든 입력 8개 (`RunInput` 형식, 실제 실행 입력에서 개인 정보·업로드 사진을 빼고 만듦)
 - `run_eval.py` — 골든 입력으로 ① Pod 구성 → ② 카피 (→ ③ 이미지 연출안·프롬프트) 를 앱 단계 코드로 직접 돌리고 지표를 `results/<타임스탬프>/`에 저장 (git에 올리지 않음). 서버·DB·생성 한도를 거치지 않고, 이미지는 그리지 않는다. 사람의 선택은 "경고가 가장 적은 안"으로 대신한다
