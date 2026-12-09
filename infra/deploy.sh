@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
-# Proxmox LXC(Debian/Ubuntu, root)에 7777 포트로 배포한다. 다시 실행하면 최신 코드로 갱신된다.
-#   git clone https://github.com/harinsd404/ptk-crm-studio.git /opt/crm && bash /opt/crm/infra/deploy.sh
-# 경로 아래에서 열 때 (Cloudflare가 /park를 떼지 않고 넘김): BASE_PATH=/park bash /opt/crm/infra/deploy.sh
-#   한 번 주면 backend/.env에 저장되어 다음부터는 생략해도 된다
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PORT="${PORT:-7777}"
+API_PORT="${API_PORT:-8000}"
 export PATH="/root/.local/bin:$PATH"
 
 echo "== 1. 패키지"
 apt-get update -qq
 apt-get install -y -qq git curl ca-certificates >/dev/null
-if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]; then
-  curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null
+if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 24 ]; then
+  curl -fsSL https://deb.nodesource.com/setup_24.x | bash - >/dev/null
   apt-get install -y -qq nodejs >/dev/null
 fi
 command -v pnpm >/dev/null || npm install -g pnpm >/dev/null
@@ -24,7 +21,7 @@ git -C "$APP_DIR" pull --ff-only || true
 
 echo "== 3. 백엔드"
 cd "$APP_DIR/backend"
-[ -f .env ] || cp .env.example .env   # 처음엔 mock 모드. Vertex를 쓰려면 .env를 고친다
+[ -f .env ] || cp .env.example .env
 if [ -n "${BASE_PATH+x}" ]; then
   sed -i '/^BASE_PATH=/d' .env && echo "BASE_PATH=$BASE_PATH" >> .env
 fi
@@ -33,33 +30,51 @@ BASE_PATH="${BASE_PATH%/}"
 uv sync
 
 echo "== 4. 프론트 빌드"
-cd "$APP_DIR/frontend"
+cd "$APP_DIR/web"
 pnpm install --frozen-lockfile
-VITE_BASE="$BASE_PATH/" pnpm build
+export NEXT_PUBLIC_BASE_PATH="$BASE_PATH" API_ORIGIN="http://127.0.0.1:$API_PORT"
+pnpm build
+cp -r .next/static .next/standalone/.next/static
+[ -d public ] && cp -r public .next/standalone/public
 
 echo "== 5. systemd 서비스"
-cat >/etc/systemd/system/crm.service <<EOF
+cat >/etc/systemd/system/crm.service <<UNIT
 [Unit]
-Description=CRM prototype (port $PORT)
+Description=PTK CRM Studio API (127.0.0.1:$API_PORT)
 After=network-online.target
 
 [Service]
 WorkingDirectory=$APP_DIR/backend
-ExecStart=/root/.local/bin/uv run uvicorn app.main:app --host 0.0.0.0 --port $PORT
+ExecStart=/root/.local/bin/uv run uvicorn app.main:app --host 127.0.0.1 --port $API_PORT
 Restart=always
 
 [Install]
 WantedBy=multi-user.target
-EOF
+UNIT
+
+cat >/etc/systemd/system/crm-web.service <<UNIT
+[Unit]
+Description=PTK CRM Studio web (port $PORT)
+After=network-online.target crm.service
+
+[Service]
+WorkingDirectory=$APP_DIR/web/.next/standalone
+Environment=NODE_ENV=production PORT=$PORT HOSTNAME=0.0.0.0 API_ORIGIN=http://127.0.0.1:$API_PORT NEXT_PUBLIC_BASE_PATH=$BASE_PATH
+ExecStart=/usr/bin/node server.js
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+UNIT
 systemctl daemon-reload
-systemctl enable crm >/dev/null 2>&1
-systemctl restart crm
+systemctl enable crm crm-web >/dev/null 2>&1
+systemctl restart crm crm-web
 
 sleep 4
 if curl -fs "http://localhost:$PORT$BASE_PATH/api/health"; then
   echo
   echo "== 완료: http://$(hostname -I | awk '{print $1}'):$PORT$BASE_PATH/"
 else
-  echo "== 실패: journalctl -u crm -n 50 로 확인"
+  echo "== 실패: journalctl -u crm -u crm-web -n 50 로 확인"
   exit 1
 fi

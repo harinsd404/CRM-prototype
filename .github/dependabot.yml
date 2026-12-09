@@ -14,14 +14,14 @@ updates:
 
   # 프론트 (pnpm-lock.yaml)
   - package-ecosystem: npm
-    directory: /frontend
+    directory: /web
     schedule:
       interval: weekly
       day: monday
       timezone: Asia/Seoul
     open-pull-requests-limit: 5
     groups:
-      frontend-minor:
+      web-minor:
         update-types: [minor, patch]
 
   # 워크플로에 쓴 액션

@@ -1,21 +1,21 @@
-name: frontend
+name: web
 
 on:
   pull_request:
     paths:
-      - "frontend/**"
-      - ".github/workflows/frontend.yml"
+      - "web/**"
+      - ".github/workflows/web.yml"
   push:
     branches: [main]
     paths:
-      - "frontend/**"
-      - ".github/workflows/frontend.yml"
+      - "web/**"
+      - ".github/workflows/web.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: frontend-${{ github.ref }}
+  group: web-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: frontend
+        working-directory: web
     steps:
       - uses: actions/checkout@v7
 
@@ -36,9 +36,11 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
+          cache-dependency-path: web/pnpm-lock.yaml
 
       - run: pnpm install --frozen-lockfile
+      - name: 생성 코드가 openapi.json과 같은지
+        run: pnpm api && git diff --exit-code -- src/shared/api/generated
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test

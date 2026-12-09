@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
-      frontend: ${{ steps.filter.outputs.frontend }}
+      web: ${{ steps.filter.outputs.web }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v3
@@ -40,7 +40,7 @@ jobs:
         with:
           filters: |
             backend: ["backend/uv.lock", "backend/pyproject.toml"]
-            frontend: ["frontend/pnpm-lock.yaml", "frontend/package.json"]
+            web: ["web/pnpm-lock.yaml", "web/package.json"]
 
   pip-audit:
     needs: changes
@@ -59,11 +59,11 @@ jobs:
 
   pnpm-audit:
     needs: changes
-    if: needs.changes.outputs.frontend == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: needs.changes.outputs.web == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: frontend
+        working-directory: web
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
