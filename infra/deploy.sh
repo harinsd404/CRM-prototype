@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Proxmox LXC(Debian/Ubuntu, root)에 7777 포트로 배포한다. 다시 실행하면 최신 코드로 갱신된다.
-#   git clone https://github.com/harinsd404/CRM-prototype.git /opt/crm && bash /opt/crm/infra/deploy.sh
+#   git clone https://github.com/harinsd404/ptk-crm-studio.git /opt/crm && bash /opt/crm/infra/deploy.sh
 # 경로 아래에서 열 때 (Cloudflare가 /park를 떼지 않고 넘김): BASE_PATH=/park bash /opt/crm/infra/deploy.sh
 #   한 번 주면 backend/.env에 저장되어 다음부터는 생략해도 된다
 set -euo pipefail
