@@ -22,11 +22,13 @@ git -C "$APP_DIR" pull --ff-only || true
 echo "== 3. 백엔드"
 cd "$APP_DIR/backend"
 [ -f .env ] || cp .env.example .env
+[ -z "$(tail -c1 .env)" ] || echo >> .env
 if [ -n "${BASE_PATH+x}" ]; then
   sed -i '/^BASE_PATH=/d' .env && echo "BASE_PATH=$BASE_PATH" >> .env
 fi
 BASE_PATH="$(grep -E '^BASE_PATH=' .env | cut -d= -f2- || true)"
 BASE_PATH="${BASE_PATH%/}"
+sed -i '/^APP_ENV=/d' .env && echo "APP_ENV=${APP_ENV:-prod}" >> .env
 uv sync
 
 echo "== 4. 프론트 빌드"

@@ -3,7 +3,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from app.core import auth
+from app.config import settings
+from app.core import auth, login_guard
 from app.core.db import User
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -28,21 +29,37 @@ def current_user(request: Request) -> User:
 CurrentUser = Annotated[User, Depends(current_user)]
 
 
+def client_ip(request: Request) -> str | None:
+    if settings.is_prod and (ip := request.headers.get("cf-connecting-ip")):
+        return ip.strip()
+    return None
+
+
 @router.post("/login", response_model=Me)
-def login(body: LoginRequest, response: Response) -> Me:
-    token = auth.login(body.username.strip(), body.password)
+def login(body: LoginRequest, request: Request, response: Response) -> Me:
+    username = body.username.strip()
+    ip = client_ip(request)
+    stamp = login_guard.reserve(username, ip)
+    token = auth.login(username, body.password)
     if token is None:
         raise HTTPException(401, "아이디 또는 비밀번호가 맞지 않습니다.")
+    login_guard.release(username, ip, stamp)
     response.set_cookie(
-        auth.SESSION_COOKIE, token, max_age=auth.SESSION_DAYS * 86400, httponly=True, samesite="lax", path="/"
+        auth.SESSION_COOKIE,
+        token,
+        max_age=auth.SESSION_DAYS * 86400,
+        httponly=True,
+        samesite="lax",
+        secure=settings.is_prod,
+        path="/",
     )
-    return Me(username=body.username.strip())
+    return Me(username=username)
 
 
 @router.post("/logout")
 def logout(request: Request, response: Response) -> dict[str, bool]:
     auth.logout(request.cookies.get(auth.SESSION_COOKIE))
-    response.delete_cookie(auth.SESSION_COOKIE, path="/")
+    response.delete_cookie(auth.SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=settings.is_prod)
     return {"ok": True}
 
 

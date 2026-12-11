@@ -38,7 +38,7 @@ from app.core.auth import set_user  # noqa: E402
 from app.core.seed import FOLD_TEMPLATE  # noqa: E402
 from app.main import app  # noqa: E402
 
-PASSWORD = "pw-1234"
+PASSWORD = "pw-1234-test"
 
 
 def pytest_sessionfinish(session, exitstatus) -> None:
@@ -123,3 +123,12 @@ def complete_run(client: TestClient) -> dict:
     r = client.post(f"/api/runs/{run_id}/render")
     assert r.status_code == 200, r.text
     return r.json()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_login_limits() -> Iterator[None]:
+    from app.core import login_guard
+
+    login_guard.reset()
+    yield
+    login_guard.reset()

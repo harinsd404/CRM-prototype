@@ -9,6 +9,8 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", extra="ignore")
 
+    app_env: Literal["dev", "prod"] = "dev"
+
     # mock: 모델 없이 고정 예시 / vertex: 회사 GCP의 Vertex AI Gemini / openai: OpenAI 호환 서버(Ollama, vLLM)
     llm_provider: Literal["mock", "vertex", "openai"] = "mock"
     llm_base_url: str = "http://localhost:11434/v1"
@@ -45,6 +47,14 @@ class Settings(BaseSettings):
     db_path: Path = BACKEND_DIR / "data" / "app.db"  # 사용자·세션·실행 상태 (SQLite)
     upload_dir: Path = BACKEND_DIR / "data" / "uploads"  # 입력 화면에서 올린 제품 사진
     upload_max_mb: float = 10
+    upload_max_pixels: int = 40_000_000
+    login_attempts_per_user: int = 10
+    login_attempts_per_ip: int = 30
+    login_window_minutes: float = 5
+
+    @property
+    def is_prod(self) -> bool:
+        return self.app_env == "prod"
 
 
 settings = Settings()

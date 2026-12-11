@@ -109,10 +109,10 @@ curl http://localhost:8000/api/health
 
 `http://localhost:8000/docs`에서 API를 화면 없이 직접 호출해 볼 수도 있다.
 
-**로그인 계정 만들기** (처음 한 번). 회원가입 화면은 없고 스크립트로 넣는다. 같은 아이디로 다시 실행하면 비밀번호가 바뀐다.
+**로그인 계정 만들기** (처음 한 번). 회원가입 화면은 없고 스크립트로 넣는다. 비밀번호는 셸 기록에 남지 않게 실행한 뒤 묻고, 10자 이상이어야 한다. 같은 아이디로 다시 실행하면 비밀번호가 바뀌고 그 계정의 로그인이 모두 끊긴다.
 
 ```bash
-uv run python scripts/add_user.py <아이디> <비밀번호>
+uv run python scripts/add_user.py <아이디>
 # DB 도입 전에 만든 실행(data/runs/*/state.json)이 있으면 한 계정으로 가져온다 (한 번만)
 uv run python scripts/import_runs.py <아이디>
 ```
@@ -249,7 +249,11 @@ BASE_PATH=/park bash /opt/crm/infra/deploy.sh   # BASE_PATH는 처음 한 번만
 ```
 
 처음에는 `.env.example`을 복사한 mock 모드다. 실제 생성을 하려면 `/opt/crm/backend/.env`를 4-2처럼 고치고 서비스를 다시 켠다.
-로그인 계정도 서버에서 따로 만든다: `cd /opt/crm/backend && uv run python scripts/add_user.py <아이디> <비밀번호>`
+로그인 계정도 서버에서 따로 만든다: `cd /opt/crm/backend && uv run python scripts/add_user.py <아이디>`
+
+`deploy.sh`는 `backend/.env`에 `APP_ENV=prod`를 넣는다. 운영 모드에서는 `/docs`·`/openapi.json`이 닫히고 로그인 쿠키에 `Secure`가 붙어 HTTPS(Cloudflare 주소)로만 로그인된다. 내부 IP의 http로 열어 확인해야 하면 `APP_ENV=dev bash /opt/crm/infra/deploy.sh`로 배포한다.
+
+로그인은 5분에 같은 아이디·IP 조합으로 10번, 같은 IP로 30번 시도하면 잠시 막힌다 (`LOGIN_ATTEMPTS_PER_USER`, `LOGIN_ATTEMPTS_PER_IP`, `LOGIN_WINDOW_MINUTES`). IP는 운영 모드에서 Cloudflare가 넣는 `CF-Connecting-IP`만 믿으므로 7777 포트는 Cloudflare로만 열려 있어야 한다. 개발 모드에서는 아이디만으로 센다. 올리는 사진은 10MB·4천만 화소 이하의 PNG·JPG·WEBP만 받고, 형식은 파일 내용으로 확인한다.
 
 **코드 갱신** (main에 push한 뒤)
 
