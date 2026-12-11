@@ -3,7 +3,7 @@ import secrets
 from datetime import datetime, timedelta
 
 import pytest
-from conftest import PASSWORD
+from conftest import PASSWORD, complete_run
 from sqlalchemy import select
 
 from app.config import settings
@@ -101,3 +101,13 @@ def test_parallel_attempts_are_counted(monkeypatch):
         login_guard.reserve("racer", None)
     with pytest.raises(login_guard.TooManyAttempts):
         login_guard.reserve("racer", None)
+
+
+def test_preview_has_csp_and_security_headers(client):
+    run = complete_run(client)
+    r = client.get(f"/api/runs/{run['id']}/preview")
+    assert r.status_code == 200
+    csp = r.headers["content-security-policy"]
+    assert "default-src 'none'" in csp and "script-src" not in csp
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["x-frame-options"] == "SAMEORIGIN"

@@ -183,6 +183,8 @@ export function PreviewPane({ run }: { run: RunState }) {
           ref={setFrame}
           key={frameKey}
           title="CRM 시안 미리보기"
+          sandbox="allow-same-origin"
+          referrerPolicy="no-referrer"
           {...(editing && draft.html ? { srcDoc: draft.html } : { src: previewUrl(run) })}
           onLoad={onFrameLoad}
           style={{ width: PAGE_WIDTH, height: frameHeight / scale, transform: `scale(${scale})` }}

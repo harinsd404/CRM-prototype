@@ -210,9 +210,15 @@ def render_run(run_id: str, user: CurrentUser) -> RunState:
     return page.assemble(run_id)
 
 
+PREVIEW_CSP = (
+    "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self'; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+)
+
+
 @router.get("/{run_id}/preview", response_class=HTMLResponse)
-def preview_html(run_id: str, user: CurrentUser) -> str:
-    return page.preview_html(_get_run(run_id, user))
+def preview_html(run_id: str, user: CurrentUser) -> HTMLResponse:
+    return HTMLResponse(page.preview_html(_get_run(run_id, user)), headers={"Content-Security-Policy": PREVIEW_CSP})
 
 
 @router.post("/{run_id}/page/preview", response_model=RunState)
