@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 from collections import Counter
 from typing import Literal
@@ -9,6 +10,8 @@ from app.core.domain import LAYOUT_DESCRIPTIONS, pod_rules
 from app.core.state import RunState
 from app.llm import ATTEMPTS, llm
 from app.steps.base import TextStep
+
+logger = logging.getLogger(__name__)
 
 HEADLINE_MAX = 20
 BODY_MAX = 110
@@ -265,15 +268,24 @@ async def tone_down_copy(copy: CopyOption, sources: dict[str, str]) -> None:
 async def polish_copy(copy: CopyOption, sources: dict[str, str]) -> None:
     if llm.is_mock:
         return
-    await tone_down_copy(copy, sources)
+    try:
+        await tone_down_copy(copy, sources)
+    except Exception:
+        logger.warning("과장 표현 보정에 실패해 받은 카피를 그대로 씁니다", exc_info=True)
     await shorten_copy(copy)
 
 
 async def shorten_copy(copy: CopyOption) -> None:
-    await asyncio.gather(
+    results = await asyncio.gather(
         _shorten(copy, "headline", HEADLINE_MAX, "copy_shorten", ShortenResult, "headline_type"),
         _shorten(copy, "body", BODY_MAX, "copy_shorten_body", ShortenBodyResult, "ending_order"),
+        return_exceptions=True,
     )
+    for result in results:
+        if isinstance(result, Exception):
+            logger.warning("글자 수 줄이기에 실패해 받은 카피를 그대로 씁니다", exc_info=result)
+        elif isinstance(result, BaseException):
+            raise result
 
 
 def _compact(text: str) -> str:

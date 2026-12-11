@@ -6,6 +6,8 @@ from pydantic import BaseModel
 from app import llm as llm_module
 from app.config import settings
 from app.llm import LLMClient, llm
+from app.steps import copy as copy_step
+from app.steps.copy import CopyOption, FactCheck, PodCopy
 
 
 class Answer(BaseModel):
@@ -75,3 +77,36 @@ def test_single_attempt_by_default(real_provider):
     with pytest.raises(TimeoutError):
         asyncio.run(client.structured(Answer, []))
     assert model.calls == 1
+
+
+def _copy() -> CopyOption:
+    return CopyOption(
+        pods=[
+            PodCopy(
+                pod="디자인",
+                eyebrow="디자인",
+                headline="세상에서 가장 완벽한 최고의 폴더블 디자인입니다",
+                headline_type="a",
+                body="역대 최고의 압도적인 디자인. 누구보다 완벽한 경험을 해 보세요. 지금 바로 만나 보세요.",
+                ending_order="습니다→보세요→보세요",
+                factcheck=[FactCheck(expression="디자인", source="디자인")],
+            )
+        ],
+        rationale="",
+    )
+
+
+def test_polish_failure_keeps_copy(real_provider, monkeypatch):
+    calls = 0
+
+    async def broken(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("모델 오류")
+
+    monkeypatch.setattr(copy_step.llm, "structured", broken)
+    copy = _copy()
+    before = copy.model_dump()
+    asyncio.run(copy_step.polish_copy(copy, {"디자인": "접었을 때 두께 8.9mm"}))
+    assert calls >= 2
+    assert copy.model_dump() == before
