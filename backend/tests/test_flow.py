@@ -182,3 +182,82 @@ def test_openapi_types_steps(client):
     assert set(schemas["RunSteps"]["properties"]) == {"pod", "copy", "image"}
     assert "html" in schemas["RunState"]["required"]
     assert "target_scene" not in schemas["PodCopy"]["required"]
+
+
+def test_revise_copy_and_image_then_undo(client):
+    run = complete_run(client)
+    run_id = run["id"]
+    pod = run["steps"]["copy"]["slots"]["main"]["options"][0]["content"]["pods"][0]["pod"]
+
+    r = client.post(f"/api/runs/{run_id}/steps/copy/revise", json={"index": 0, "request": "더 짧게", "pods": [pod]})
+    assert r.status_code == 200, r.text
+    run = wait_job(client, run_id)
+    edited = run["steps"]["copy"]["slots"]["main"]["edited"]
+    assert edited["content"]["pods"][0]["headline"].startswith("[수정]")
+    assert run["steps"]["image"]["slots"][pod]["stale"]
+    assert run["html"]
+
+    undone = client.post(f"/api/runs/{run_id}/undo").json()
+    assert undone["steps"]["copy"]["slots"]["main"]["edited"] is None
+    assert client.post(f"/api/runs/{run_id}/undo").status_code == 409
+
+    before = len(run["steps"]["image"]["slots"][pod]["options"])
+    r = client.post(f"/api/runs/{run_id}/steps/image/revise", json={"slot": pod, "index": 0, "request": "더 밝게"})
+    assert r.status_code == 200, r.text
+    image = wait_job(client, run_id)["steps"]["image"]["slots"][pod]
+    assert len(image["options"]) == before + 1 and image["selected"] == before
+
+
+def test_revise_rejects_bad_targets(client):
+    run_id = complete_run(client)["id"]
+    r = client.post(f"/api/runs/{run_id}/steps/copy/revise", json={"index": 0, "request": "x", "pods": []})
+    assert r.status_code == 400 and "pods" in r.json()["detail"]
+    r = client.post(f"/api/runs/{run_id}/steps/copy/revise", json={"index": 0, "request": "x", "pods": ["없는 Pod"]})
+    assert r.status_code == 400
+    r = client.post(f"/api/runs/{run_id}/steps/pod/revise", json={"index": 0, "request": "x"})
+    assert r.status_code == 400
+    r = client.post(f"/api/runs/{run_id}/steps/image/revise", json={"slot": "없는 Pod", "index": 0, "request": "x"})
+    assert r.status_code == 400
+
+
+def test_page_edit_preview_and_save(client):
+    run = complete_run(client)
+    run_id = run["id"]
+    pods = run["steps"]["copy"]["slots"]["main"]["options"][0]["content"]["pods"]
+    edit = {"copy": {pods[0]["pod"]: {"headline": "새 헤드카피", "body": pods[0]["body"]}}}
+
+    preview = client.post(f"/api/runs/{run_id}/page/preview", json=edit)
+    assert preview.status_code == 200, preview.text
+    assert "새 헤드카피" in preview.json()["html"]
+    assert "새 헤드카피" not in client.get(f"/api/runs/{run_id}").json()["html"]
+
+    saved = client.post(f"/api/runs/{run_id}/page", json=edit).json()
+    assert "새 헤드카피" in saved["html"]
+    assert saved["steps"]["copy"]["slots"]["main"]["edited"]["content"]["pods"][0]["headline"] == "새 헤드카피"
+
+    r = client.post(f"/api/runs/{run_id}/page", json={"copy": {"없는 Pod": {"headline": "a", "body": "b"}}})
+    assert r.status_code == 400
+
+
+def test_save_run_as_template(client):
+    run_id = complete_run(client)["id"]
+    assert client.post(f"/api/runs/{run_id}/template", json={}).status_code == 400
+    r = client.post(f"/api/runs/{run_id}/template", json={"name": "흐름 테스트 템플릿"})
+    assert r.status_code == 200, r.text
+    template_id = r.json()["id"]
+    assert client.get(f"/api/runs/{run_id}").json()["input"]["template_id"] == template_id
+    assert client.post(f"/api/runs/{run_id}/template", json={"name": "흐름 테스트 템플릿"}).status_code == 409
+
+
+def test_cancel_job(client, held_copy):
+    run_id = client.post("/api/runs", json=fold_input()).json()["id"]
+    assert client.post(f"/api/runs/{run_id}/job/cancel").status_code == 409
+    generate(client, run_id, "pod")
+    select(client, run_id, "pod")
+    assert client.post(f"/api/runs/{run_id}/steps/copy/generate").status_code == 200
+
+    r = client.post(f"/api/runs/{run_id}/job/cancel")
+    assert r.status_code == 200, r.text
+    run = client.get(f"/api/runs/{run_id}").json()
+    assert run["job"] is None
+    assert run["steps"]["copy"]["slots"] == {}

@@ -7,7 +7,9 @@ from app.config import BACKEND_DIR, settings
 from app.core import store
 from app.core.auth import SESSION_COOKIE, user_from_token
 from app.core.db import init_db
+from app.core.errors import AppError
 from app.core.guard import images_used_today
+from app.llm import llm
 from app.providers.image import active_image_model
 
 settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -16,6 +18,11 @@ init_db()
 store.clear_unfinished_jobs()
 
 app = FastAPI(title="PTK CRM Studio", generate_unique_id_function=lambda route: route.name)
+
+
+@app.exception_handler(AppError)
+async def _app_error(request, exc: AppError) -> JSONResponse:
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status)
 
 
 @app.exception_handler(store.RunConflict)
@@ -85,7 +92,7 @@ def health() -> dict[str, str]:
     return {
         "status": "ok",
         "llm_provider": settings.llm_provider,
-        "llm_model": settings.vertex_text_model if settings.llm_provider == "vertex" else settings.llm_model,
+        "llm_model": llm.model_name,
         "image_provider": settings.image_provider,
         "image_model": active_image_model() if settings.image_provider == "vertex" else "-",
         "images_today": f"{images_used_today()}/{settings.image_daily_limit}",

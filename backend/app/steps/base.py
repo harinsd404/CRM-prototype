@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
-OnOption = Callable[[str, Option | None, str | None], None]
+OnOption = Callable[[str, Option | None, str | None], Awaitable[None]]
 
 
 def option_label(angle: str, feedback: str | None) -> str:
@@ -83,12 +83,12 @@ class Step(ABC):
                 failures.append(f"안 {index + 1}: {failure_reason(e)}")
                 logger.warning("%s/%s 안 %d 끝내 실패: %s", self.name, slot, index + 1, failures[-1])
                 if on_option:
-                    on_option(slot, None, failures[-1])
+                    await on_option(slot, None, failures[-1])
                 raise
             option = self.make_option(run, slot, label, content)
             done.append(option)
             if on_option:
-                on_option(slot, option, None)
+                await on_option(slot, option, None)
 
         results = await asyncio.gather(*(one(i, label, make) for i, (label, make) in enumerate(jobs)), return_exceptions=True)
         if not done:
