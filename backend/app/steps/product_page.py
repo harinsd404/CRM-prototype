@@ -23,8 +23,7 @@ from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.core.domain import MAX_PODS, POD_NAME_MAX
-from app.core.prompts import load_prompt
-from app.llm import get_chat_model
+from app.llm import llm
 from app.steps.copy import unsourced_numbers
 
 logger = logging.getLogger(__name__)
@@ -326,16 +325,21 @@ def _pages_block(pages: FetchedPages) -> str:
 
 async def _ask(request: PageImportRequest, pages: FetchedPages) -> PageInfo:
     pods = "\n".join(f"- {name}" for name in request.pods) or "(없음 — 페이지 내용으로 4~6개를 제안)"
-    model = get_chat_model().with_structured_output(PageInfo, method="json_schema")
-    chain = load_prompt("product_page") | model
-    variables = {
-        "url": pages.base_url,
-        "pods": pods,
-        "pages": _pages_block(pages),
-        "max_pods": str(MAX_PODS),
-        "pod_name_max": str(POD_NAME_MAX),
-    }
-    return await asyncio.wait_for(chain.ainvoke(variables), settings.llm_timeout * 2)
+    return await llm.structured(
+        PageInfo,
+        "product_page",
+        {
+            "url": pages.base_url,
+            "pods": pods,
+            "pages": _pages_block(pages),
+            "max_pods": str(MAX_PODS),
+            "pod_name_max": str(POD_NAME_MAX),
+        },
+        mock=lambda: _mock_info(request, pages),
+        timeout=settings.llm_timeout * 2,
+        attempts=2,
+        what="제품 페이지 정리",
+    )
 
 
 def _mock_info(request: PageImportRequest, pages: FetchedPages) -> PageInfo:
@@ -372,10 +376,7 @@ def _check(info: PageInfo, pages: FetchedPages, request: PageImportRequest) -> l
 
 async def import_product_page(request: PageImportRequest) -> PageImportResult:
     pages = await fetch_pages(request.url)
-    info_task = (
-        asyncio.sleep(0, _mock_info(request, pages)) if settings.llm_provider == "mock" else _ask(request, pages)
-    )
-    info, images = await asyncio.gather(info_task, image_candidates(pages.image_urls))
+    info, images = await asyncio.gather(_ask(request, pages), image_candidates(pages.image_urls))
     if request.pods:  # 지금 Pod 순서대로, 없는 이름은 버린다
         by_name = {pod.name: pod for pod in info.pods}
         pods = [by_name[name] for name in request.pods if name in by_name]

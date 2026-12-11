@@ -1,14 +1,17 @@
 import asyncio
+import logging
 import re
 from collections import Counter
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.config import settings
 from app.core.domain import LAYOUT_DESCRIPTIONS, pod_rules
 from app.core.state import RunState
-from app.steps.base import TextStep, invoke_structured
+from app.llm import ATTEMPTS, llm
+from app.steps.base import TextStep
+
+logger = logging.getLogger(__name__)
 
 HEADLINE_MAX = 20
 BODY_MAX = 110
@@ -208,7 +211,7 @@ async def _shorten(copy: CopyOption, field: str, max_length: int, prompt: str, s
             + (f" / 남길 타겟 장면: {p.target_scene}" if field == "body" and p.target_scene else "")
             for p in long
         )
-        result = await invoke_structured(prompt, schema, {"items": items, "max_length": str(max_length)})
+        result = await llm.structured(schema, prompt, {"items": items, "max_length": str(max_length)})
         returned = result.headlines if field == "headline" else result.bodies
         shortened = {item.pod: getattr(item, field).strip() for item in returned}
         for p in long:
@@ -234,8 +237,8 @@ async def tone_down_copy(copy: CopyOption, sources: dict[str, str]) -> None:
         for p in copy.pods
         if p.pod in flagged
     )
-    result = await invoke_structured(
-        "copy_tone_down", ToneDownResult, {"items": items, "headline_max": str(HEADLINE_MAX), "body_max": str(BODY_MAX)}
+    result = await llm.structured(
+        ToneDownResult, "copy_tone_down", {"items": items, "headline_max": str(HEADLINE_MAX), "body_max": str(BODY_MAX)}
     )
     fixed = {item.pod: item for item in result.pods}
     for p in copy.pods:
@@ -263,17 +266,26 @@ async def tone_down_copy(copy: CopyOption, sources: dict[str, str]) -> None:
 
 
 async def polish_copy(copy: CopyOption, sources: dict[str, str]) -> None:
-    """생성·수정한 카피를 코드 규칙에 맞춘다: 과장 표현을 먼저 걷어낸 뒤(글이 길어질 수 있음) 글자 수를 줄인다."""
-    await tone_down_copy(copy, sources)
+    if llm.is_mock:
+        return
+    try:
+        await tone_down_copy(copy, sources)
+    except Exception:
+        logger.warning("과장 표현 보정에 실패해 받은 카피를 그대로 씁니다", exc_info=True)
     await shorten_copy(copy)
 
 
 async def shorten_copy(copy: CopyOption) -> None:
-    """헤드카피(20자)와 바디카피(110자, 실측: 15개 중 8개가 넘음)를 따로 줄인다. 서로 다른 칸이라 동시에 돌린다."""
-    await asyncio.gather(
+    results = await asyncio.gather(
         _shorten(copy, "headline", HEADLINE_MAX, "copy_shorten", ShortenResult, "headline_type"),
         _shorten(copy, "body", BODY_MAX, "copy_shorten_body", ShortenBodyResult, "ending_order"),
+        return_exceptions=True,
     )
+    for result in results:
+        if isinstance(result, Exception):
+            logger.warning("글자 수 줄이기에 실패해 받은 카피를 그대로 씁니다", exc_info=result)
+        elif isinstance(result, BaseException):
+            raise result
 
 
 def _compact(text: str) -> str:
@@ -368,40 +380,40 @@ class CopyStep(TextStep):
         self, run: RunState, slot: str, context: dict[str, str], angle: str, index: int
     ) -> CopyOption:
         copy = await super().generate_option(run, slot, context, angle, index)
-        if settings.llm_provider != "mock":
-            await polish_copy(copy, copy_sources(run))
+        await polish_copy(copy, copy_sources(run))
         return copy
 
     async def revise_pods(self, run: RunState, copy: CopyOption, pods: list[str], request: str) -> CopyOption:
         """고른 카피안에서 지정한 Pod들만 사람의 요청대로 다시 쓴다 (전체 선택도 가능). 나머지 Pod는 그대로 둔다.
         여러 Pod를 한 번에 맡겨야 고친 Pod끼리 헤드카피 유형·어미 배열이 겹치지 않는다."""
         targets = [p for p in copy.pods if p.pod in pods]
-        if settings.llm_provider == "mock":
-            revised = {p.pod: p.model_copy(update={"headline": f"[수정] {p.headline}"[:HEADLINE_MAX]}) for p in targets}
-        else:
-            current = "\n".join(
-                f"- {p.pod} ({p.headline_type} · {p.ending_order}) 헤드: {p.headline} / 바디: {p.body}" for p in copy.pods
-            )
-            result = await invoke_structured(
-                "copy_revise",
-                RevisedPods,
-                {
-                    "input_data": run.input.format(),
-                    "current_copy": current,
-                    "pods": ", ".join(p.pod for p in targets),
-                    "request": request,
-                    **copy_rule_vars(run),
-                    "headline_max": str(HEADLINE_MAX),
-                    "body_max": str(BODY_MAX),
-                },
-            )
-            revised = {p.pod: p for p in result.pods if p.pod in pods}
-            missing = [p.pod for p in targets if p.pod not in revised]
-            if missing:
-                raise ValueError(f"모델이 일부 Pod를 돌려주지 않았습니다: {', '.join(missing)}")
-            partial = CopyOption(pods=list(revised.values()), rationale="")
-            await polish_copy(partial, copy_sources(run))
-            revised = {p.pod: p for p in partial.pods}
+        current = "\n".join(
+            f"- {p.pod} ({p.headline_type} · {p.ending_order}) 헤드: {p.headline} / 바디: {p.body}" for p in copy.pods
+        )
+        result = await llm.structured(
+            RevisedPods,
+            "copy_revise",
+            {
+                "input_data": run.input.format(),
+                "current_copy": current,
+                "pods": ", ".join(p.pod for p in targets),
+                "request": request,
+                **copy_rule_vars(run),
+                "headline_max": str(HEADLINE_MAX),
+                "body_max": str(BODY_MAX),
+            },
+            mock=lambda: RevisedPods(
+                pods=[p.model_copy(update={"headline": f"[수정] {p.headline}"[:HEADLINE_MAX]}) for p in targets]
+            ),
+            attempts=ATTEMPTS,
+            what="카피 수정",
+        )
+        revised = {p.pod: p for p in result.pods if p.pod in pods}
+        if missing := [p.pod for p in targets if p.pod not in revised]:
+            raise ValueError(f"모델이 일부 Pod를 돌려주지 않았습니다: {', '.join(missing)}")
+        partial = CopyOption(pods=list(revised.values()), rationale="")
+        await polish_copy(partial, copy_sources(run))
+        revised = {p.pod: p for p in partial.pods}
         return copy.model_copy(update={"pods": [revised.get(p.pod, p) for p in copy.pods]})
 
     def postprocess(self, run: RunState, slot: str, content: CopyOption) -> list[str]:

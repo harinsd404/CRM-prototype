@@ -7,10 +7,11 @@ import pytest
 from conftest import fold_input
 from pydantic import BaseModel, ValidationError
 
+from app import llm
 from app.core.domain import pod_rules
 from app.core.state import Option, RunInput, SlotState
-from app.steps import STEPS, base
-from app.steps.base import DuplicateOption, is_retryable
+from app.llm import DuplicateOption, is_retryable
+from app.steps import STEPS
 from app.steps.copy import missing_conditions, split_sentences, unsourced_claims, unsourced_numbers
 from app.steps.pod import PodOption, check_pod_plan
 
@@ -175,7 +176,7 @@ def test_with_retry_stops_on_permanent_error(monkeypatch):
     async def no_sleep(seconds):
         sleeps.append(seconds)
 
-    monkeypatch.setattr(base.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(llm.asyncio, "sleep", no_sleep)
     step = STEPS["copy"]
     calls = 0
 
@@ -196,4 +197,4 @@ def test_with_retry_stops_on_permanent_error(monkeypatch):
     calls = 0
     with pytest.raises(TimeoutError):
         asyncio.run(step.with_retry(flaky, "x"))
-    assert calls == base.GENERATE_ATTEMPTS and sleeps == [5, 10]
+    assert calls == llm.ATTEMPTS and sleeps == [5, 10]

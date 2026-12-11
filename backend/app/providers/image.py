@@ -124,7 +124,7 @@ class PoolProvider:
             raise RuntimeError(f"이미지 풀이 비어 있습니다: {settings.image_pool_dir}")
         source = random.Random(seed).choice(pool)
         path = out_dir / f"{uuid4().hex[:8]}{source.suffix.lower()}"
-        shutil.copyfile(source, path)
+        await asyncio.to_thread(shutil.copyfile, source, path)
         return path
 
     async def edit(
@@ -184,8 +184,9 @@ class VertexGeminiProvider:
         self, prompt: str, references: list[Reference], out_dir: Path, ratio: str, label: str, seed: int, pod: str
     ) -> Path:
         _require_references(references)
-        parts: list[types.Part | str] = [*_reference_parts(references), prompt]
-        return _save_image(await self._call_with_backoff(parts, ratio, seed), out_dir)
+        parts: list[types.Part | str] = [*await asyncio.to_thread(_reference_parts, references), prompt]
+        response = await self._call_with_backoff(parts, ratio, seed)
+        return await asyncio.to_thread(_save_image, response, out_dir)
 
     async def edit(
         self,
@@ -200,13 +201,15 @@ class VertexGeminiProvider:
     ) -> Path:
         _require_references(references)
         # 첫 첨부 = 고칠 이미지, 그 뒤 = 공식 제품 사진 (고치는 동안 제품 모양이 바뀌지 않게)
+        source_part, reference_parts = await asyncio.to_thread(lambda: (_image_part(source), _reference_parts(references)))
         parts: list[types.Part | str] = [
             "[Image to edit]",
-            _image_part(source),
-            *_reference_parts(references),
+            source_part,
+            *reference_parts,
             _EDIT_PROMPT.format(request=request, keep_rules=keep_rules.strip()),
         ]
-        return _save_image(await self._call_with_backoff(parts, ratio, seed), out_dir)
+        response = await self._call_with_backoff(parts, ratio, seed)
+        return await asyncio.to_thread(_save_image, response, out_dir)
 
     async def _call_with_backoff(
         self, parts: list[types.Part | str], ratio: str, seed: int

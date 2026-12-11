@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from fastapi import APIRouter, HTTPException
@@ -101,8 +102,8 @@ def save_profile(template_id: int, body: SaveProfileRequest, user: CurrentUser) 
 @router.post("/{template_id}/profile/propose", response_model=ProfileVersionOut)
 async def propose_profile(template_id: int, user: CurrentUser) -> ProfileVersionOut:
     """이 템플릿의 '확인 전' 피드백으로 AI가 프로필 개선안을 만든다. 승인 전까지는 쓰이지 않는다."""
-    template = _template_or_404(template_id)
-    items = feedback.list_feedback(user.id, template_id=template_id, status="open")
+    template = await asyncio.to_thread(_template_or_404, template_id)
+    items = await asyncio.to_thread(feedback.list_feedback, user.id, template_id=template_id, status="open")
     if not items:
         raise HTTPException(400, "이 템플릿에 확인 전 피드백이 없습니다.")
     guard.check_generate_rate(user.id)
@@ -112,8 +113,14 @@ async def propose_profile(template_id: int, user: CurrentUser) -> ProfileVersion
     except Exception as e:
         logger.exception("프로필 개선안 생성 실패")
         raise HTTPException(502, f"AI가 개선안을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.\n{e}") from e
-    return templates.add_proposal(
-        template_id, draft.profile, user.id, note_text(draft), draft.addressed_feedback, template.profile_version
+    return await asyncio.to_thread(
+        templates.add_proposal,
+        template_id,
+        draft.profile,
+        user.id,
+        note_text(draft),
+        draft.addressed_feedback,
+        template.profile_version,
     )
 
 

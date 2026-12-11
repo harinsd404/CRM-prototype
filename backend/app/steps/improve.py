@@ -1,6 +1,5 @@
 """쌓인 피드백으로 제품 프로필 개선안을 AI가 만든다. 사람이 승인해야 쓰인다 (templates.activate_version)."""
 
-import asyncio
 import logging
 import re
 
@@ -9,14 +8,12 @@ from pydantic import BaseModel, Field
 from app.config import settings
 from app.core.feedback import SOURCE_LABELS, STEP_LABELS, FeedbackOut
 from app.core.profile import ProductProfile
-from app.core.prompts import load_prompt
-from app.llm import get_chat_model
+from app.llm import ATTEMPTS, llm
 
 logger = logging.getLogger(__name__)
 
 MAX_FEEDBACK = 60  # 한 번에 보내는 피드백 수 (최근 것부터)
 _CONTEXT_CHARS = 300
-_ATTEMPTS = 3
 
 
 class ProfileChange(BaseModel):
@@ -84,18 +81,17 @@ def _mock(current: ProductProfile, items: list[FeedbackOut]) -> ProposalDraft:
 
 async def propose(current: ProductProfile, items: list[FeedbackOut]) -> ProposalDraft:
     items = items[:MAX_FEEDBACK]
-    if settings.llm_provider == "mock":
-        return _mock(current, items)
     ids = {f.id for f in items}
-    chain = load_prompt("improve") | get_chat_model().with_structured_output(ProposalDraft, method="json_schema")
-    variables = {"profile": current.model_dump_json(indent=1), "feedback": _format_feedback(items), "count": str(len(items))}
-    error: Exception | None = None
-    for attempt in range(1, _ATTEMPTS + 1):
-        try:
-            draft = await asyncio.wait_for(chain.ainvoke(variables), settings.llm_timeout * 3)
-            _check(current, draft, ids)
-            return draft
-        except Exception as e:
-            error = e
-            logger.warning("프로필 개선안 생성 실패 (%d/%d)", attempt, _ATTEMPTS, exc_info=True)
-    raise RuntimeError(f"개선안을 만들지 못했습니다: {error}")
+    try:
+        return await llm.structured(
+            ProposalDraft,
+            "improve",
+            {"profile": current.model_dump_json(indent=1), "feedback": _format_feedback(items), "count": str(len(items))},
+            mock=lambda: _mock(current, items),
+            check=lambda draft: _check(current, draft, ids),
+            timeout=settings.llm_timeout * 3,
+            attempts=ATTEMPTS,
+            what="프로필 개선안",
+        )
+    except Exception as e:
+        raise RuntimeError(f"개선안을 만들지 못했습니다: {e}") from e
