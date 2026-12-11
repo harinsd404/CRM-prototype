@@ -1,3 +1,4 @@
+import asyncio
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -58,6 +59,11 @@ def check_product_images(body: CheckRequest) -> ImageCheck:
     )
 
 
+def _write_upload(name: str, data: bytes) -> None:
+    settings.upload_dir.mkdir(parents=True, exist_ok=True)
+    (settings.upload_dir / name).write_bytes(data)
+
+
 @router.post("/uploads", response_model=Upload)
 async def upload_image(request: Request) -> Upload:
     """사진 파일을 body 그대로 받는다 (multipart 의존성 없이). Content-Type으로 형식을 정한다."""
@@ -70,7 +76,6 @@ async def upload_image(request: Request) -> Upload:
     if len(data) > settings.upload_max_mb * 1024 * 1024:
         raise HTTPException(413, f"사진은 {settings.upload_max_mb:g}MB 이하만 올릴 수 있습니다.")
 
-    settings.upload_dir.mkdir(parents=True, exist_ok=True)
     name = f"{uuid4().hex}{_UPLOAD_TYPES[content_type]}"
-    (settings.upload_dir / name).write_bytes(data)
+    await asyncio.to_thread(_write_upload, name, data)
     return Upload(name=name, url=f"/api/uploads/{name}")

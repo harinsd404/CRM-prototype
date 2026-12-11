@@ -1,3 +1,4 @@
+import asyncio
 import io
 import logging
 from uuid import uuid4
@@ -50,6 +51,20 @@ class ImportedImage(BaseModel):
     url: str
 
 
+def _save_upload(data: bytes) -> str | None:
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            suffix = _SAVE_FORMATS.get(image.format or "")
+    except (OSError, UnidentifiedImageError):
+        return None
+    if suffix is None:
+        return None
+    name = f"{uuid4().hex}{suffix}"
+    settings.upload_dir.mkdir(parents=True, exist_ok=True)
+    (settings.upload_dir / name).write_bytes(data)
+    return name
+
+
 @router.post("/images", response_model=list[ImportedImage])
 async def import_page_images(body: ImageImportRequest, user: CurrentUser) -> list[ImportedImage]:
     """고른 사진 후보(images.samsung.com)를 받아 올린 사진으로 저장한다. 직접 올린 사진과 똑같이 쓴다."""
@@ -59,16 +74,9 @@ async def import_page_images(body: ImageImportRequest, user: CurrentUser) -> lis
             data = await download_image(client, url)
             if not data or len(data) > settings.upload_max_mb * 1024 * 1024:
                 continue
-            try:
-                with Image.open(io.BytesIO(data)) as image:
-                    suffix = _SAVE_FORMATS.get(image.format or "")
-            except (OSError, UnidentifiedImageError):
-                suffix = None
-            if suffix is None:
+            name = await asyncio.to_thread(_save_upload, data)
+            if name is None:
                 continue
-            name = f"{uuid4().hex}{suffix}"
-            settings.upload_dir.mkdir(parents=True, exist_ok=True)
-            (settings.upload_dir / name).write_bytes(data)
             out.append(ImportedImage(source=url, name=name, url=f"/api/uploads/{name}"))
     if not out:
         raise HTTPException(502, "사진을 가져오지 못했습니다. 다시 시도하거나 직접 올려 주세요.")
