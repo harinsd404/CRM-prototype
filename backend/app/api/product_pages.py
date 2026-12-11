@@ -1,15 +1,13 @@
 import asyncio
-import io
 import logging
-from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
-from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
 from app.api.auth import CurrentUser
 from app.config import settings
 from app.core import guard
+from app.core.uploads import InvalidImage, save_upload
 from app.steps.product_page import (
     PageError,
     PageImportRequest,
@@ -24,7 +22,6 @@ from app.steps.product_page import (
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/product-pages", tags=["product-pages"])
 
-_SAVE_FORMATS = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}  # 이미지 모델이 받는 형식
 MAX_IMPORT_IMAGES = 10
 
 
@@ -53,16 +50,9 @@ class ImportedImage(BaseModel):
 
 def _save_upload(data: bytes) -> str | None:
     try:
-        with Image.open(io.BytesIO(data)) as image:
-            suffix = _SAVE_FORMATS.get(image.format or "")
-    except (OSError, UnidentifiedImageError):
+        return save_upload(data)
+    except InvalidImage:
         return None
-    if suffix is None:
-        return None
-    name = f"{uuid4().hex}{suffix}"
-    settings.upload_dir.mkdir(parents=True, exist_ok=True)
-    (settings.upload_dir / name).write_bytes(data)
-    return name
 
 
 @router.post("/images", response_model=list[ImportedImage])

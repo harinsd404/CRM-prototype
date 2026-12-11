@@ -4,6 +4,7 @@
 생성된 이미지·복사한 제품 사진·html_input.json 같은 파일은 계속 data/runs/{run_id}/ 폴더에 둔다.
 """
 
+import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -160,6 +161,7 @@ SessionLocal = sessionmaker(engine, expire_on_commit=False)
 def init_db() -> None:
     Base.metadata.create_all(engine)
     _add_missing_columns()
+    _hash_plain_session_tokens()
     from app.core.templates import seed_templates  # 순환 import 방지
 
     seed_templates()
@@ -178,6 +180,15 @@ def _add_missing_columns() -> None:
             conn.exec_driver_sql("ALTER TABLE profile_versions ADD COLUMN feedback_ids TEXT NOT NULL DEFAULT ''")
         if columns and "base_version" not in columns:
             conn.exec_driver_sql("ALTER TABLE profile_versions ADD COLUMN base_version INTEGER")
+
+
+def _hash_plain_session_tokens() -> None:
+    with engine.begin() as conn:
+        plain = [row[0] for row in conn.exec_driver_sql("SELECT token FROM sessions WHERE length(token) != 64")]
+        for token in plain:
+            conn.exec_driver_sql(
+                "UPDATE sessions SET token = ? WHERE token = ?", (hashlib.sha256(token.encode()).hexdigest(), token)
+            )
 
 
 @contextmanager

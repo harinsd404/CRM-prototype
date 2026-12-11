@@ -1899,7 +1899,7 @@
           "product-images"
         ],
         "summary": "Upload Image",
-        "description": "사진 파일을 body 그대로 받는다 (multipart 의존성 없이). Content-Type으로 형식을 정한다.",
+        "description": "사진 파일을 body 그대로 받는다 (multipart 의존성 없이). 형식은 파일 내용으로 확인한다.",
         "operationId": "upload_image",
         "responses": {
           "200": {

@@ -17,7 +17,22 @@ settings.upload_dir.mkdir(parents=True, exist_ok=True)
 init_db()
 store.clear_unfinished_jobs()
 
-app = FastAPI(title="PTK CRM Studio", generate_unique_id_function=lambda route: route.name)
+docs = {} if not settings.is_prod else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title="PTK CRM Studio", generate_unique_id_function=lambda route: route.name, **docs)
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Referrer-Policy": "same-origin",
+}
+
+
+@app.middleware("http")
+async def _security_headers(request, call_next):
+    response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    return response
 
 
 @app.exception_handler(AppError)

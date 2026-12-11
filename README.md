@@ -37,7 +37,7 @@ v1 프론트(React + Vite)는 #94에서 `web/`으로 옮겼다. 구조와 선택
 # 백엔드 (http://localhost:8000/docs)
 cd backend
 cp .env.example .env      # 처음 한 번 (LLM_PROVIDER=mock, IMAGE_PROVIDER=placeholder)
-uv run python scripts/add_user.py <아이디> <비밀번호>   # 로그인 계정
+uv run python scripts/add_user.py <아이디>   # 로그인 계정 (비밀번호는 10자 이상, 입력할 때 묻는다)
 uv run uvicorn app.main:app --reload
 
 # 프론트 (http://localhost:3000)
