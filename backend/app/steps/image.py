@@ -23,9 +23,9 @@ from app.core.profile import COLOR_TOKEN, LEGACY_STATES, ProductProfile
 from app.core.prompts import PROMPT_DIR
 from app.core.state import RunState, SlotState, strip_hex
 from app.core.store import EXTRA_PREFIX, product_image_dir, run_dir
-from app.llm import get_chat_model
+from app.llm import llm
 from app.providers.image import Reference, get_image_provider
-from app.steps.base import OnOption, Step, invoke_structured, option_label, with_feedback
+from app.steps.base import OnOption, Step, option_label, with_feedback
 
 logger = logging.getLogger(__name__)
 
@@ -132,12 +132,10 @@ def _image_block(path: Path) -> dict:
 
 
 async def check_product(path: Path, reference: Path, device_noun: str) -> str | None:
-    """완성 이미지 속 제품이 공식 사진과 같은 모델인지 텍스트 모델(이미지 입력)에게 묻는다. 다르면 이유, 아니면 None.
-    QA(냉장고): 참조 사진을 보냈는데도 13장 중 3장이 하단 서랍 4도어·하냉동 같은 다른 냉장고였고, 작은 카드에서는
-    사람이 알아보기 어려워 그대로 골랐다. 경고용이라 판정에 실패하면 None (생성은 막지 않는다)."""
-    if settings.llm_provider == "mock":
+    if llm.is_mock:
         return None
     try:
+        photo, official = await asyncio.to_thread(lambda: (_image_block(path), _image_block(reference)))
         message = HumanMessage(
             content=[
                 {
@@ -148,13 +146,12 @@ async def check_product(path: Path, reference: Path, device_noun: str) -> str | 
                     "제품이 일부만 보여 판단할 수 없으면 같은 것으로 봅니다.",
                 },
                 {"type": "text", "text": "[사진 1]"},
-                _image_block(path),
+                photo,
                 {"type": "text", "text": "[사진 2]"},
-                _image_block(reference),
+                official,
             ]
         )
-        model = get_chat_model().with_structured_output(ProductCheck, method="json_schema")
-        result = await asyncio.wait_for(model.ainvoke([message]), settings.llm_timeout)
+        result = await llm.structured(ProductCheck, [message], attempts=2, what="제품 모양 판정")
         return None if result.same_product else (result.reason.strip() or "형태가 다름")
     except Exception:
         logger.warning("제품 모양 판정 실패: %s", path.name, exc_info=True)
@@ -408,16 +405,13 @@ class ImageStep(Step):
     async def _write_briefs(
         self, run: RunState, slot: str, layout: str, angles: list[str], feedback: str | None
     ) -> list[ImageBrief]:
-        if settings.llm_provider == "mock":
-            return [self._mock_brief(run, slot, layout, angle, i) for i, angle in enumerate(angles)]
-        return await self._ask_briefs(run, slot, angles, feedback)
-
-    async def _ask_briefs(self, run: RunState, slot: str, angles: list[str], feedback: str | None) -> list[ImageBrief]:
         directions = "\n".join(f"{i + 1}안 : {angle}" for i, angle in enumerate(angles))
-        result = await invoke_structured(
-            "image_brief",
+        result = await llm.structured(
             ImageBriefs,
+            "image_brief",
             {**self.build_context(run, slot), "angles": with_feedback(directions, feedback), "count": str(len(angles))},
+            mock=lambda: ImageBriefs(briefs=[self._mock_brief(run, slot, layout, angle, i) for i, angle in enumerate(angles)]),
+            what=f"{slot} 연출안",
         )
         if len(result.briefs) < len(angles):
             raise ValueError(f"연출안이 {len(angles)}개가 아니라 {len(result.briefs)}개 왔습니다.")

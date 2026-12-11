@@ -9,7 +9,7 @@ import base64
 import io
 import logging
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 from PIL import Image
 from pydantic import BaseModel, Field
 
@@ -19,13 +19,12 @@ from app.core.profile import FOLD_PROFILE, PhotoSlot, ProductProfile, ProductSta
 from app.core.prompts import load_prompt
 from app.core.state import parse_colors
 from app.core.store import upload_path
-from app.llm import get_chat_model
+from app.llm import ATTEMPTS, llm
 
 logger = logging.getLogger(__name__)
 
 MAX_PROFILE_IMAGES = 10
 _LLM_IMAGE_SIDE = 1024  # 모델에 보낼 때 긴 변을 이 크기로 줄인다 (토큰·전송량)
-_ATTEMPTS = 3
 
 
 class PhotoAssignment(BaseModel):
@@ -77,7 +76,7 @@ def _image_block(name: str) -> dict:
     return {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{data}"}}
 
 
-async def _ask(request: ProfileRequest) -> ProfileDraft:
+async def _messages(request: ProfileRequest) -> list[BaseMessage]:
     pods = "\n".join(f"  - {pod.name} : {pod.spec.strip() or '(입력 데이터 없음)'}" for pod in request.pods)
     system, human = load_prompt("profile").format_messages(
         example=FOLD_PROFILE.model_dump_json(indent=1),
@@ -86,11 +85,11 @@ async def _ask(request: ProfileRequest) -> ProfileDraft:
         pods=pods or "  (없음)",
         count=str(len(request.images)),
     )
+    blocks = await asyncio.to_thread(lambda: [_image_block(name) for name in request.images])
     content: list[dict] = [{"type": "text", "text": str(human.content)}]
-    for i, name in enumerate(request.images, 1):
-        content += [{"type": "text", "text": f"[사진 {i}]"}, _image_block(name)]
-    model = get_chat_model().with_structured_output(ProfileDraft, method="json_schema")
-    return await asyncio.wait_for(model.ainvoke([system, HumanMessage(content=content)]), settings.llm_timeout * 3)
+    for i, block in enumerate(blocks, 1):
+        content += [{"type": "text", "text": f"[사진 {i}]"}, block]
+    return [system, HumanMessage(content=content)]
 
 
 def _mock_draft(request: ProfileRequest) -> ProfileDraft:
@@ -152,22 +151,27 @@ def _check_draft(request: ProfileRequest, draft: ProfileDraft) -> None:
         raise ValueError("어떤 제품 상태도 주 참조 사진이 없습니다.")
 
 
+async def _draft(request: ProfileRequest) -> ProfileDraft:
+    if llm.is_mock:
+        return _mock_draft(request)
+    messages = await _messages(request)
+    try:
+        return await llm.structured(
+            ProfileDraft,
+            messages,
+            check=lambda draft: _check_draft(request, draft),
+            timeout=settings.llm_timeout * 3,
+            attempts=ATTEMPTS,
+            what="제품 프로필",
+        )
+    except Exception as e:
+        raise RuntimeError(f"제품 프로필을 만들지 못했습니다: {e}") from e
+
+
 async def generate_profile(request: ProfileRequest) -> ProfileResult:
-    if settings.llm_provider == "mock":
-        return _to_result(request, _mock_draft(request))
-    error: Exception | None = None
-    for attempt in range(1, _ATTEMPTS + 1):
-        try:
-            draft = await _ask(request)
-            _check_draft(request, draft)
-            result = _to_result(request, draft)
-            # 주 참조 사진이 없는 상태는 그릴 수 없으므로 빼고 알린다
-            states = [s for s in result.profile.states if s.photos[0] in result.product_images]
-            if dropped := [s.label for s in result.profile.states if s not in states]:
-                result.warnings.append(f"주 참조 사진이 없어 뺀 상태: {', '.join(dropped)}")
-                result.profile = result.profile.model_copy(update={"states": states})
-            return result
-        except Exception as e:  # 규격 위반·형식 오류·일시 오류는 다시 시도
-            error = e
-            logger.warning("제품 프로필 생성 실패 (%d/%d)", attempt, _ATTEMPTS, exc_info=True)
-    raise RuntimeError(f"제품 프로필을 만들지 못했습니다: {error}")
+    result = _to_result(request, await _draft(request))
+    states = [s for s in result.profile.states if s.photos[0] in result.product_images]
+    if dropped := [s.label for s in result.profile.states if s not in states]:
+        result.warnings.append(f"주 참조 사진이 없어 뺀 상태: {', '.join(dropped)}")
+        result.profile = result.profile.model_copy(update={"states": states})
+    return result

@@ -5,7 +5,8 @@ from pydantic import BaseModel, Field
 from app.config import settings
 from app.core.domain import LAYOUT_DESCRIPTIONS, Layout, pod_rules
 from app.core.state import RunState, SlotState
-from app.steps.base import GENERATE_ATTEMPTS, DuplicateOption, OnOption, TextStep, option_label, with_feedback
+from app.llm import ATTEMPTS, DuplicateOption
+from app.steps.base import OnOption, TextStep, option_label, with_feedback
 
 
 class PodPlanItem(BaseModel):
@@ -107,7 +108,7 @@ class PodStep(TextStep):
                 variables = {**context, "avoid_orders": avoid_orders_text(taken)}
                 content = await self.generate_option(run, slot, variables, with_feedback(angle, feedback), index)
                 order = [item.pod for item in content.items]
-                if order in taken and len(taken) < possible and attempts < GENERATE_ATTEMPTS:
+                if order in taken and len(taken) < possible and attempts < ATTEMPTS:
                     raise DuplicateOption("다른 안과 Pod 순서가 같습니다")
                 taken.append(order)
                 return content
