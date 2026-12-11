@@ -189,12 +189,15 @@ web/
 
 | 기능 | 하는 일 | 코드 (`backend/app/`) |
 |---|---|---|
-| 단계 생성·선택·수정 | ①②③ 3안 생성, 선택·직접 수정, Pod/이미지 단위 수정 요청 | `api/runs.py`, `steps/pod.py` `copy.py` `image.py`, `steps/base.py` |
+| 단계 생성·선택·수정 | ①②③ 3안 생성, 선택·직접 수정, Pod/이미지 단위 수정 요청 | `api/runs.py`(요청 검사), `runs/generation.py` `selection.py`, `steps/pod.py` `copy.py` `image.py`, `steps/base.py` |
+| 상태 전이 규칙 | 앞 단계가 바뀌면 뒤 단계에 표시·Pod 순서 맞추기, 작업 전제(basis) 확인 | `runs/transitions.py` |
+| 백그라운드 작업 | 작업 잠금, 되돌리기 지점, 취소, 실패 기록 | `runs/jobs.py` (`JobManager`) |
+| 텍스트 AI 호출 | 동시 요청 수·시간 제한·재시도·mock을 한곳에서 | `llm.py` (`LLMClient`) |
 | 규칙 검사 | `check_pod_plan`, `check_copy`, `check_brief`, 근거 대조 | `steps/*.py`, `core/domain.py` |
-| ④ 조립·ZIP | `html_input.json`(P1 [8] 형식) → Jinja2, ZIP(HTML·이미지·폰트·JSON) | `core/render.py`, `templates/crm.html.j2` |
+| ④ 조립·수정·ZIP | `html_input.json`(P1 [8] 형식) → Jinja2, 시안 수정 미리보기·확정, ZIP(HTML·이미지·폰트·JSON) | `runs/page.py`, `core/render.py`, `templates/crm.html.j2` |
 | 링크로 입력 채우기 | 삼성닷컴 주소만 허용, 제품·스펙·구매 3페이지를 읽어 사이트 공통 부분을 걷어내고 AI가 입력 형식으로 정리. 사진은 `images.samsung.com`에서 크기·비율로 거름 | `steps/product_page.py`, `api/product_pages.py` |
 | 새 제품 규칙 만들기 | 사진을 올리면 AI가 사진 역할·기기 묘사·제품 상태를 정리 | `steps/profile.py`, `api/profiles.py` |
-| 공유 템플릿·버전 | 템플릿 공유, 제품 규칙 버전·되돌리기 | `api/templates.py`, `core/templates.py` |
+| 공유 템플릿·버전 | 템플릿 공유, 제품 규칙 버전·되돌리기, 실행을 템플릿으로 저장 | `api/templates.py`, `core/templates.py`, `runs/template.py` |
 | 피드백 루프 | 피드백·수정 요청 문장 → AI 개선안 → 승인하면 새 버전 | `steps/improve.py`, `core/feedback.py` |
 | 로그인·접근 | 세션 쿠키, 생성 파일은 실행 소유자만 | `api/auth.py`, `api/files.py` |
 | 폭주 방지 | 작업 잠금, 분당 생성 상한, 하루 이미지 상한 | `core/guard.py` |
@@ -225,9 +228,10 @@ web/
 ```
 backend/
   app/
-    main.py config.py llm.py      앱, 설정, 채팅 모델 생성(모델 교체 지점)
+    main.py config.py llm.py      앱, 설정, LLMClient(텍스트 AI 호출 하나로, 모델 교체 지점)
     api/        auth · runs · templates · feedback · profiles · product_pages · product_images · files
-    core/       domain(도메인 상수) · state(RunState) · store · db · guard · render · prompts
+    runs/       transitions(전이 규칙) · jobs(JobManager) · generation · selection · page · template
+    core/       domain(도메인 상수) · state(RunState) · store · db · guard · render · prompts · errors
                 auth · templates · feedback · profile · image_check · seed
     steps/      base(3안 병렬 + 검사) · pod · copy · image · product_page · profile · improve
     providers/  이미지: placeholder / pool / vertex

@@ -143,7 +143,7 @@ flowchart TB
 
 ## 5. AI 호출 상세
 
-AI 호출은 모두 회사 GCP의 Vertex AI로 간다. 텍스트는 `invoke_structured()`가 프롬프트(`backend/app/prompts/*.md`)에 변수를 채워 보내고, 응답은 JSON 스키마로 강제해 받는다. 숫자는 `.env` 기본값이다.
+AI 호출은 모두 회사 GCP의 Vertex AI로 간다. 텍스트는 모두 `LLMClient.structured()`(`backend/app/llm.py`)를 거친다. 프롬프트(`backend/app/prompts/*.md`)에 변수를 채워 보내고, 응답은 JSON 스키마로 강제해 받는다. 동시 요청 수·시간 제한·재시도·mock 예시도 여기서 한 번에 처리한다. 숫자는 `.env` 기본값이다.
 
 범례: 🟦 AI 호출 · ⬜ 코드 처리 · 🟩 제품 규칙(템플릿) · 점선 = 제품 규칙이 끼워 넣는 내용
 
@@ -151,7 +151,7 @@ AI 호출은 모두 회사 GCP의 Vertex AI로 간다. 텍스트는 `invoke_stru
 flowchart TD
     PROF[("🟩 제품 규칙 (ProductProfile)<br/>pod/copy/visual 가이드 · copy_terms 공식 표기<br/>device_rules 기기 묘사 · states 제품 상태 · photos 사진 자리")]
 
-    subgraph COMMON["⬜ 텍스트 호출 공통 (invoke_structured)"]
+    subgraph COMMON["⬜ 텍스트 호출 공통 (LLMClient.structured)"]
         direction LR
         P0["prompts/*.md<br/>## system / ## human"] --> V0["변수 채우기"] --> M0["🟦 gemini-3.5-flash<br/>thinking low · temperature 0.9"] --> J0["JSON 스키마 검증"]
         J0 -- "실패·45초 초과" --> RT0["⬜ 다시 시도 (최대 3번, 5초·10초 뒤)"] --> M0
