@@ -1,5 +1,4 @@
 import asyncio
-from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -11,6 +10,7 @@ from app.core.image_check import ImageCheck
 from app.core.image_check import check_product_images as check_images
 from app.core.profile import FOLD_PROFILE, ProductProfile, uses_fold_photos
 from app.core.store import default_product_image
+from app.core.uploads import InvalidImage, save_upload
 
 router = APIRouter(tags=["product-images"], dependencies=[Depends(current_user)])
 
@@ -59,23 +59,33 @@ def check_product_images(body: CheckRequest) -> ImageCheck:
     )
 
 
-def _write_upload(name: str, data: bytes) -> None:
-    settings.upload_dir.mkdir(parents=True, exist_ok=True)
-    (settings.upload_dir / name).write_bytes(data)
+async def _read_limited(request: Request) -> bytes:
+    limit = int(settings.upload_max_mb * 1024 * 1024)
+    too_large = HTTPException(413, f"사진은 {settings.upload_max_mb:g}MB 이하만 올릴 수 있습니다.")
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        raise too_large
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            raise too_large
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 @router.post("/uploads", response_model=Upload)
 async def upload_image(request: Request) -> Upload:
-    """사진 파일을 body 그대로 받는다 (multipart 의존성 없이). Content-Type으로 형식을 정한다."""
+    """사진 파일을 body 그대로 받는다 (multipart 의존성 없이). 형식은 파일 내용으로 확인한다."""
     content_type = request.headers.get("content-type", "").split(";")[0].strip()
     if content_type not in _UPLOAD_TYPES:
         raise HTTPException(415, "PNG, JPG, WEBP 사진만 올릴 수 있습니다.")
-    data = await request.body()
+    data = await _read_limited(request)
     if not data:
         raise HTTPException(400, "빈 파일입니다.")
-    if len(data) > settings.upload_max_mb * 1024 * 1024:
-        raise HTTPException(413, f"사진은 {settings.upload_max_mb:g}MB 이하만 올릴 수 있습니다.")
-
-    name = f"{uuid4().hex}{_UPLOAD_TYPES[content_type]}"
-    await asyncio.to_thread(_write_upload, name, data)
+    try:
+        name = await asyncio.to_thread(save_upload, data)
+    except InvalidImage as e:
+        raise HTTPException(415, str(e)) from e
     return Upload(name=name, url=f"/api/uploads/{name}")

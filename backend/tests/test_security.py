@@ -1,14 +1,22 @@
 import hashlib
+import io
 import secrets
 from datetime import datetime, timedelta
 
 import pytest
 from conftest import PASSWORD, complete_run
+from PIL import Image
 from sqlalchemy import select
 
 from app.config import settings
 from app.core import auth
 from app.core.db import LoginSession, User, init_db, session_scope
+
+
+def _png(size: tuple[int, int] = (8, 8)) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", size, "white").save(buffer, "PNG")
+    return buffer.getvalue()
 
 
 def test_session_token_is_stored_hashed(client):
@@ -80,6 +88,43 @@ def test_login_success_clears_failures(anon_client, monkeypatch):
     assert anon_client.post("/api/auth/login", json={"username": "forgetful", "password": PASSWORD}).status_code == 200
 
 
+def test_preview_has_csp_and_security_headers(client):
+    run = complete_run(client)
+    r = client.get(f"/api/runs/{run['id']}/preview")
+    assert r.status_code == 200
+    csp = r.headers["content-security-policy"]
+    assert "default-src 'none'" in csp and "script-src" not in csp
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["x-frame-options"] == "SAMEORIGIN"
+
+
+def test_upload_checks_content(client):
+    ok = client.post("/api/uploads", content=_png(), headers={"content-type": "image/png"})
+    assert ok.status_code == 200 and ok.json()["name"].endswith(".png")
+    fake = client.post("/api/uploads", content=b"<html><script>x</script></html>", headers={"content-type": "image/png"})
+    assert fake.status_code == 415
+
+
+def test_upload_size_is_limited(client, monkeypatch):
+    monkeypatch.setattr(settings, "upload_max_mb", 0.001)
+    r = client.post("/api/uploads", content=_png((200, 200)) + b"\0" * 2048, headers={"content-type": "image/png"})
+    assert r.status_code == 413
+
+
+def test_upload_pixel_limit(client, monkeypatch):
+    monkeypatch.setattr(settings, "upload_max_pixels", 100)
+    r = client.post("/api/uploads", content=_png((20, 20)), headers={"content-type": "image/png"})
+    assert r.status_code == 415
+
+
+def test_upload_rejects_truncated_image(client):
+    buffer = io.BytesIO()
+    Image.effect_noise((64, 64), 40).convert("RGB").save(buffer, "JPEG")
+    data = buffer.getvalue()
+    r = client.post("/api/uploads", content=data[: len(data) // 2], headers={"content-type": "image/jpeg"})
+    assert r.status_code == 415
+
+
 def test_forwarded_ip_is_not_trusted_in_dev(anon_client, monkeypatch):
     monkeypatch.setattr(settings, "login_attempts_per_user", 2)
     auth.set_user("spoofed", PASSWORD)
@@ -101,13 +146,3 @@ def test_parallel_attempts_are_counted(monkeypatch):
         login_guard.reserve("racer", None)
     with pytest.raises(login_guard.TooManyAttempts):
         login_guard.reserve("racer", None)
-
-
-def test_preview_has_csp_and_security_headers(client):
-    run = complete_run(client)
-    r = client.get(f"/api/runs/{run['id']}/preview")
-    assert r.status_code == 200
-    csp = r.headers["content-security-policy"]
-    assert "default-src 'none'" in csp and "script-src" not in csp
-    assert r.headers["x-content-type-options"] == "nosniff"
-    assert r.headers["x-frame-options"] == "SAMEORIGIN"

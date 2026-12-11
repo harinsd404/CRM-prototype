@@ -229,7 +229,7 @@ export const useCheckProductImages = <TError = ErrorType<HTTPValidationError>,
       return useMutation(getCheckProductImagesMutationOptions(options), queryClient);
     }
     /**
- * 사진 파일을 body 그대로 받는다 (multipart 의존성 없이). Content-Type으로 형식을 정한다.
+ * 사진 파일을 body 그대로 받는다 (multipart 의존성 없이). 형식은 파일 내용으로 확인한다.
  * @summary Upload Image
  */
 export const uploadImage = (
@@ -282,7 +282,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
- * 사진 파일을 body 그대로 받는다 (multipart 의존성 없이). Content-Type으로 형식을 정한다.
+ * 사진 파일을 body 그대로 받는다 (multipart 의존성 없이). 형식은 파일 내용으로 확인한다.
  * @summary Upload Image
  */
 export const useUploadImage = <TError = ErrorType<unknown>,
